@@ -1,6 +1,6 @@
 # Smart Campaign Composer
 
-A marketer will write a campaign request in Turkish, review the audience and SMS and email text that Claude proposes, and approve it for sending. The project is at its first step: the database schema, the Compose stack and health checks.
+A marketer will write a campaign request in Turkish, review the audience and SMS and email text that Claude proposes, and approve it for sending. So far there are the database schema, the Compose stack, health checks and seed data.
 
 ## Setup
 
@@ -14,6 +14,12 @@ make down
 
 `/healthz` says the process is running. `/readyz` says it can reach a migrated database. If port 8080 is taken, run `PORT=18080 make up` and use that port.
 
+## Seed data
+
+The first start fills the database with 5,000 fake users, their SMS and email consents, and 90 days of cart and purchase events, ending at the time of that start. Later starts keep it. `docker compose down -v` deletes it, so the next start makes it again.
+
+Emails use `example.com` and phone numbers start with `+90 000`, so nothing can reach a real person.
+
 ## Tests
 
 The Go tests need only Docker and make. They run in containers against a temporary PostgreSQL.
@@ -25,7 +31,7 @@ make test-go PKG=./internal/db RUN=TestMigrateTwiceIsSafe
 
 ## Layout
 
-The api is a Go program backed by one PostgreSQL database. A one-off `setup` container runs the migrations before the api starts. The full design is in `docs/superpowers/specs/`, and the reasons for the main choices are in `DECISIONS.md`.
+The api is a Go program backed by one PostgreSQL database. A one-off `setup` container runs the migrations and seeds an empty database before the api starts. The full design is in `docs/superpowers/specs/`, and the reasons for the main choices are in `DECISIONS.md`.
 
 ## Known limitations
 
@@ -33,7 +39,6 @@ The api is a Go program backed by one PostgreSQL database. A one-off `setup` con
 
 Not built yet:
 
-- seed data
 - audience rules and their SQL
 - Claude integration and message text
 - campaign approval
