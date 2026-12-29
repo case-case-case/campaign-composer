@@ -11,7 +11,8 @@
 - `cmd/api`: HTTP server; `cmd/setup`: runs the migrations, seeds an empty database and exits
 - `internal/db`: pool, migrations, the `Querier` interface
 - `internal/httpapi`: routes; `internal/channel`: channel names
-- `internal/seed`: fake users, consents and events; `internal/segment`: the city list
+- `internal/seed`: fake users, consents and events
+- `internal/segment`: the city list and segment rules (strict parsing, validation, Turkish descriptions)
 - `internal/testdb`: a separate database for each test
 - `migrations/`: goose SQL files, embedded in the binaries
 - `web/embed.go`: embeds `web/dist`

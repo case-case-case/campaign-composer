@@ -1,6 +1,6 @@
 # Smart Campaign Composer
 
-A marketer will write a campaign request in Turkish, review the audience and SMS and email text that Claude proposes, and approve it for sending. So far there are the database schema, the Compose stack, health checks and seed data.
+A marketer will write a campaign request in Turkish, review the audience and SMS and email text that Claude proposes, and approve it for sending. So far there are the database schema, the Compose stack, health checks, seed data and the audience rules.
 
 ## Setup
 
@@ -19,6 +19,10 @@ make down
 The first start fills the database with 5,000 fake users, their SMS and email consents, and 90 days of cart and purchase events, ending at the time of that start. Later starts keep it. `docker compose down -v` deletes it, so the next start makes it again.
 
 Emails use `example.com` and phone numbers start with `+90 000`, so nothing can reach a real person.
+
+## Audience rules
+
+A rule is a list of conditions that must all match, on city, cart and purchase events, abandoned carts, purchase count, total spent and sign-up date. `internal/segment` reads a rule from JSON, rejects unknown kinds, fields and values, and describes it in Turkish. Nothing in the running app uses it yet.
 
 ## Tests
 
@@ -39,7 +43,7 @@ The api is a Go program backed by one PostgreSQL database. A one-off `setup` con
 
 Not built yet:
 
-- audience rules and their SQL
+- SQL for the audience rules
 - Claude integration and message text
 - campaign approval
 - sending: workers, rate limit and mock provider

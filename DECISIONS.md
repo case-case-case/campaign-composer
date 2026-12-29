@@ -29,3 +29,23 @@
 **Why:** there is no login, so anyone who can reach the app can use all of it. A login is outside the scope of this project.
 
 **Cost:** it can't be opened from another device without editing `compose.yaml`.
+
+## 4. A segment rule is a flat list
+
+**Decision:** a rule is a list of conditions, and all of them must match.
+
+**Alternatives:** nested and/or groups.
+
+**Why:** Claude's structured output doesn't support recursive schemas, and a flat list is easier to show and edit.
+
+**Cost:** "or" across different kinds of condition isn't supported. "Or" between cities works, because one condition takes several.
+
+## 5. "Didn't buy" means no purchase since the latest cart add
+
+**Decision:** an abandoned cart is a cart add in the window with no purchase since the latest one.
+
+**Alternatives:** no purchase at all in the window.
+
+**Why:** someone who bought something and then left a new cart has still abandoned that cart. On the seeded data, for İstanbul and 30 days, the two readings select 351 and 206 people (measured by the project lead). The screen will show which reading was used.
+
+**Cost:** the request can be meant the other way, and then the audience is larger than the marketer wanted.
