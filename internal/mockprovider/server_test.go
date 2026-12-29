@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"campaigncomposer/internal/mockprovider"
@@ -130,8 +132,14 @@ func TestSameKeyOtherBody(t *testing.T) {
 	wantStatus(t, send(s, "sms", "k1", message), http.StatusAccepted)
 	wantStatus(t, send(s, "sms", "k1", `{"to":"+900000000001","body":"Baska"}`), http.StatusUnprocessableEntity)
 	wantStatus(t, send(s, "email", "k1", message), http.StatusUnprocessableEntity)
-	if n := delivered(s.Log()); n != 1 {
+	log := s.Log()
+	if n := delivered(log); n != 1 {
 		t.Errorf("delivered = %d, want 1", n)
+	}
+	for _, e := range log[1:] {
+		if e.Status != http.StatusUnprocessableEntity {
+			t.Errorf("entry = %+v, want status 422", e)
+		}
 	}
 }
 
@@ -257,6 +265,116 @@ func TestLimit(t *testing.T) {
 
 	time.Sleep(1100 * time.Millisecond)
 	wantStatus(t, send(s, "sms", "100", message), http.StatusAccepted)
+}
+
+// logged is an entry without its channel, with the arrival as time since a start.
+type logged struct {
+	At        time.Duration
+	Key       string
+	Status    int
+	Delivered bool
+}
+
+func wantLog(t *testing.T, s *mockprovider.Server, start time.Time, want ...logged) {
+	t.Helper()
+	var got []logged
+	for _, e := range s.Log() {
+		got = append(got, logged{e.At.Sub(start), e.Key, e.Status, e.Delivered})
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("log = %+v, want %+v", got, want)
+	}
+}
+
+func TestLimitWindow(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := mockprovider.New(mockprovider.Config{Limit: 1})
+		start := time.Now()
+		wantStatus(t, send(s, "sms", "a", message), http.StatusAccepted)
+		time.Sleep(time.Second - 1)
+		wantStatus(t, send(s, "sms", "b", message), http.StatusTooManyRequests)
+		time.Sleep(time.Second)
+		wantStatus(t, send(s, "sms", "b", message), http.StatusAccepted)
+		wantLog(t, s, start,
+			logged{0, "a", http.StatusAccepted, true},
+			logged{time.Second - 1, "b", http.StatusTooManyRequests, false},
+			logged{2*time.Second - 1, "b", http.StatusAccepted, true})
+	})
+}
+
+// slowReader hands over its text only after a pause.
+type slowReader struct {
+	pause time.Duration
+	text  *strings.Reader
+}
+
+func (r *slowReader) Read(p []byte) (int, error) {
+	time.Sleep(r.pause)
+	r.pause = 0
+	return r.text.Read(p)
+}
+
+func TestLogHoldsArrivalTime(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := quiet()
+		start := time.Now()
+		var wg sync.WaitGroup
+		wg.Go(func() {
+			body := &slowReader{300 * time.Millisecond, strings.NewReader(message)}
+			req := httptest.NewRequest(http.MethodPost, "/v1/sms/messages", body)
+			req.Header.Set("Idempotency-Key", "late")
+			s.ServeHTTP(httptest.NewRecorder(), req)
+		})
+		time.Sleep(100 * time.Millisecond)
+		wantStatus(t, send(s, "sms", "quick", message), http.StatusAccepted)
+		wg.Wait()
+		wantLog(t, s, start,
+			logged{0, "late", http.StatusAccepted, true},
+			logged{100 * time.Millisecond, "quick", http.StatusAccepted, true})
+	})
+}
+
+// A delay after an unread body would not notice the client leaving.
+func TestRefusalsAnswerAtOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := mockprovider.New(mockprovider.Config{Limit: 100, MinDelay: time.Minute, MaxDelay: time.Minute})
+		start := time.Now()
+		wantStatus(t, send(s, "sms", "", message), http.StatusBadRequest)
+		wantStatus(t, call(s, http.MethodGet, "/v1/sms/messages", "a", ""), http.StatusMethodNotAllowed)
+		wantStatus(t, send(s, "sms", "a", strings.Repeat("x", 64<<10+1)), http.StatusBadRequest)
+		wantStatus(t, send(s, "sms", "a", "hello"), http.StatusBadRequest)
+		if took := time.Since(start); took != 0 {
+			t.Errorf("the refusals took %v, want no delay", took)
+		}
+	})
+}
+
+func TestDefaultConfig(t *testing.T) {
+	want := mockprovider.Config{
+		MinDelay: 20 * time.Millisecond, MaxDelay: 150 * time.Millisecond,
+		SlowRate: 0.01, ErrorRate: 0.03, ThrottleRate: 0.005, DropRate: 0.01,
+		Limit: 100, Seed: 1,
+	}
+	if got := mockprovider.DefaultConfig(); got != want {
+		t.Errorf("DefaultConfig() = %+v, want %+v", got, want)
+	}
+}
+
+func TestRandomSlowRange(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := mockprovider.New(mockprovider.Config{Limit: 1000, SlowRate: 1, Seed: 1})
+		shortest, longest := time.Hour, time.Duration(0)
+		for i := range 200 {
+			start := time.Now()
+			send(s, "sms", strconv.Itoa(i), message)
+			took := time.Since(start)
+			shortest, longest = min(shortest, took), max(longest, took)
+		}
+		if shortest < time.Second || shortest > 1100*time.Millisecond ||
+			longest < 2900*time.Millisecond || longest > 3*time.Second {
+			t.Errorf("delays from %v to %v, want the whole of 1s to 3s", shortest, longest)
+		}
+	})
 }
 
 func TestLimitCountsEveryArrival(t *testing.T) {
@@ -439,6 +557,7 @@ func TestControlFaults(t *testing.T) {
 	for name, body := range map[string]string{
 		"not JSON":          `nope`,
 		"unknown fault":     `{"channel":"sms","faults":["ok","boom"]}`,
+		"zero duration":     `{"channel":"sms","faults":["slow:0s"]}`,
 		"bad duration":      `{"channel":"sms","faults":["slow:fast"]}`,
 		"negative duration": `{"channel":"sms","faults":["slow:-1s"]}`,
 		"bad seconds":       `{"channel":"sms","faults":["429:x"]}`,

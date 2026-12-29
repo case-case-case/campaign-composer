@@ -118,7 +118,7 @@ func configFromEnv(getenv func(string) string) (mockprovider.Config, error) {
 	if config.MaxDelay < config.MinDelay {
 		errs = append(errs, fmt.Errorf("MOCK_MAX_DELAY (%v) is below MOCK_MIN_DELAY (%v)", config.MaxDelay, config.MinDelay))
 	}
-	if sum := config.SlowRate + config.ErrorRate + config.ThrottleRate + config.DropRate; sum > 1 {
+	if sum := config.SlowRate + config.ErrorRate + config.ThrottleRate + config.DropRate; sum > 1+1e-9 { // room for rounding
 		errs = append(errs, fmt.Errorf("MOCK_SLOW_RATE, MOCK_ERROR_RATE, MOCK_THROTTLE_RATE and MOCK_DROP_RATE add up to %v, more than 1", sum))
 	}
 	return config, errors.Join(errs...)

@@ -28,6 +28,17 @@ func TestConfigFromEnv(t *testing.T) {
 	}
 }
 
+func TestConfigFromEnvAllowsRatesOfExactlyOne(t *testing.T) {
+	// Added as floating point numbers, these come to a little over 1.
+	env := map[string]string{
+		"MOCK_SLOW_RATE": "0.05", "MOCK_ERROR_RATE": "0.55",
+		"MOCK_THROTTLE_RATE": "0.30", "MOCK_DROP_RATE": "0.10",
+	}
+	if _, err := configFromEnv(func(k string) string { return env[k] }); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestConfigFromEnvRejects(t *testing.T) {
 	tests := []struct{ name, key, value string }{
 		{"unreadable delay", "MOCK_MIN_DELAY", "20"},

@@ -129,9 +129,8 @@ func (s *Server) handleMessage(w http.ResponseWriter, r *http.Request) {
 		entry.Status = status
 		s.mu.Lock()
 		s.record(entry)
-		delay := s.normalDelay()
 		s.mu.Unlock()
-		wait(r, delay)
+		// No delay: with the body unread, it would not end when the client leaves.
 		http.Error(w, err.Error(), status)
 		return
 	}

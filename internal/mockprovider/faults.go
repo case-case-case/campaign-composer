@@ -10,7 +10,7 @@ import (
 
 // Config sets how the provider misbehaves on its own.
 type Config struct {
-	MinDelay, MaxDelay time.Duration // every answer waits this long
+	MinDelay, MaxDelay time.Duration // every answer to a valid request waits this long
 	// The rates are shares of all requests and must not add up to more than 1.
 	SlowRate, ErrorRate, ThrottleRate, DropRate float64
 	Limit                                       int // requests a channel takes in one second
@@ -66,7 +66,7 @@ func parseFault(name string) (fault, error) {
 	case name == "429bad":
 		return fault{status: http.StatusTooManyRequests, after: retryInvalid}, nil
 	case kind == "slow" && hasArgument:
-		if d, err := time.ParseDuration(argument); err == nil && d >= 0 {
+		if d, err := time.ParseDuration(argument); err == nil && d > 0 { // 0 would mean the normal delay
 			return fault{slow: d}, nil
 		}
 	case (kind == "429" || kind == "429date") && hasArgument:
