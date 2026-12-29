@@ -170,9 +170,12 @@ func (q *Queue) refusal(ctx context.Context, m Message) (Gate, error) {
 }
 
 // UndoAttempt takes back the attempt that BeginAttempt has just counted, when
-// nothing was sent. The message stays leased.
+// nothing was sent. The message stays leased. m must be the message as it was
+// claimed: its Attempts are from earlier leases, and one of those may have been
+// accepted, so they are never taken back. That makes it safe to repeat the call,
+// or to make it when BeginAttempt may not have counted anything.
 func (q *Queue) UndoAttempt(ctx context.Context, m Message) error {
-	return q.update(ctx, "undo attempt", m, `attempts = GREATEST(attempts - 1, rejections)`)
+	return q.update(ctx, "undo attempt", m, `attempts = GREATEST(attempts - 1, rejections, $3::int)`, m.Attempts)
 }
 
 // Release gives a message back, due again after the given time. The attempts

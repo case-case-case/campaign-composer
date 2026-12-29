@@ -234,6 +234,28 @@ func TestClaimReturnsTheMessage(t *testing.T) {
 	}
 }
 
+func TestClaimLeavesExpiredLeasesOfTheOtherChannel(t *testing.T) {
+	pool := testdb.New(t)
+	q := queue.New(pool)
+	other := map[channel.Channel]channel.Channel{channel.SMS: channel.Email, channel.Email: channel.SMS}
+	for ch, wrong := range other {
+		testdb.Campaign(t, pool, ch, 1)
+		first, err := q.Claim(ctx, ch, 1)
+		if err != nil || len(first) != 1 {
+			t.Fatalf("Claim(%s) = %d messages, %v; want 1", ch, len(first), err)
+		}
+		expireLease(t, pool, first[0])
+
+		if messages, err := q.Claim(ctx, wrong, 5); err != nil || len(messages) != 0 {
+			t.Errorf("Claim(%s) = %d messages, %v; the only one is for %s", wrong, len(messages), err, ch)
+		}
+		// Its own channel gets it, so it really was free. It stays leased.
+		if messages, err := q.Claim(ctx, ch, 5); err != nil || len(messages) != 1 {
+			t.Errorf("Claim(%s) = %d messages, %v; want the one with the expired lease", ch, len(messages), err)
+		}
+	}
+}
+
 func TestClaimTakesOldestDueFirst(t *testing.T) {
 	q, pool := setup(t, 6)
 	leased := claim(t, q, 2)
@@ -269,21 +291,33 @@ func TestClaimTakesOldestDueFirst(t *testing.T) {
 }
 
 func TestClaimSkipsLockedMessages(t *testing.T) {
-	q, pool := setup(t, 3)
+	q, pool := setup(t, 4)
+	expired := claim(t, q, 2)
+	for _, m := range expired {
+		expireLease(t, pool, m)
+	}
 	tx, err := pool.Begin(ctx)
 	must(t, err)
 	defer tx.Rollback(ctx)
-	var locked string
-	must(t, tx.QueryRow(ctx, `SELECT id::text FROM messages LIMIT 1 FOR UPDATE`).Scan(&locked))
+	var waiting string
+	must(t, tx.QueryRow(ctx, `SELECT id::text FROM messages WHERE state = 'pending' LIMIT 1 FOR UPDATE`).Scan(&waiting))
+	if _, err := tx.Exec(ctx, `SELECT FROM messages WHERE id = $1 FOR UPDATE`, expired[0].ID); err != nil {
+		t.Fatal(err)
+	}
 
 	limited, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	messages, err := q.Claim(limited, channel.SMS, 3)
+	messages, err := q.Claim(limited, channel.SMS, 4)
 	if err != nil {
-		t.Fatalf("Claim next to a locked message: %v", err)
+		t.Fatalf("Claim next to locked messages: %v", err)
 	}
-	if len(messages) != 2 || messages[0].ID == locked || messages[1].ID == locked {
+	if len(messages) != 2 {
 		t.Errorf("claimed %d messages, want the 2 that aren't locked", len(messages))
+	}
+	for _, m := range messages {
+		if m.ID == waiting || m.ID == expired[0].ID {
+			t.Error("claimed a locked message")
+		}
 	}
 }
 
@@ -584,6 +618,13 @@ func TestUndoAttempt(t *testing.T) {
 		t.Errorf("undo changed more than the attempts: %+v", after)
 	}
 
+	// A worker that got no reply calls it again. The attempt that timed out
+	// may have been accepted and has to stay.
+	must(t, q.UndoAttempt(ctx, m))
+	if r := read(t, pool, m.ID); r.attempts != 1 {
+		t.Errorf("attempts = %d after a second undo, want 1", r.attempts)
+	}
+
 	// The same lease can go on with a new slot.
 	begin(t, q, m, queue.Go)
 	if r := read(t, pool, m.ID); r.attempts != 2 {
@@ -704,6 +745,21 @@ func TestFinalStates(t *testing.T) {
 		begin(t, q, m, queue.Go)
 		expireLease(t, pool, m)
 	}
+	undoTwiceThenSkip := func(t *testing.T, q *queue.Queue, pool *pgxpool.Pool) {
+		m := claimOne(t, q)
+		begin(t, q, m, queue.Go)
+		must(t, q.UndoAttempt(ctx, m))
+		must(t, q.UndoAttempt(ctx, m)) // the first reply was lost
+		withdrawConsent(t, pool, m)
+		begin(t, q, m, queue.NoConsent)
+		must(t, q.Skip(ctx, m))
+	}
+	undoNothingThenRefused := func(t *testing.T, q *queue.Queue, _ *pgxpool.Pool) {
+		m := claimOne(t, q)
+		must(t, q.UndoAttempt(ctx, m)) // BeginAttempt didn't reach the database
+		begin(t, q, m, queue.Go)
+		must(t, q.Refused(ctx, m, "http_400"))
+	}
 	claimNothing := func(t *testing.T, q *queue.Queue, _ *pgxpool.Pool) {
 		if messages := claim(t, q, 5); len(messages) != 0 {
 			t.Errorf("Claim returned a message with %d attempts", messages[0].Attempts)
@@ -725,6 +781,9 @@ func TestFinalStates(t *testing.T) {
 		{"Skip after an unclear result", []step{attempt(false), skip}, "unknown", "consent_withdrawn", 1, 0},
 		{"Skip after a rejection", []step{attempt(true), skip}, "skipped", "consent_withdrawn", 1, 1},
 		{"Skip after a crash", []step{crash, skip}, "unknown", "consent_withdrawn", 1, 0},
+		{"Skip after an unclear result and two undos", []step{attempt(false), undoTwiceThenSkip}, "unknown", "consent_withdrawn", 1, 0},
+		{"Refused after an unclear result and an undo of nothing", []step{attempt(false), undoNothingThenRefused}, "unknown", "http_400", 2, 1},
+		{"Skip after a rejection and two undos", []step{attempt(true), undoTwiceThenSkip}, "skipped", "consent_withdrawn", 1, 1},
 		{"Refused without an attempt", []step{func(t *testing.T, q *queue.Queue, _ *pgxpool.Pool) {
 			must(t, q.Refused(ctx, claimOne(t, q), "http_400"))
 		}}, "failed", "http_400", 0, 0},
