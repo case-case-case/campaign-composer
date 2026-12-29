@@ -9,8 +9,8 @@ import (
 )
 
 // The JSON schemas of the two answers. Claude can only write JSON that follows
-// them, but they can't express limits such as 1 to 365: the prompts name those,
-// and the caller checks them.
+// them, but the API enforces no limits on numbers and texts, such as 1 to 365:
+// the prompts name those, and the caller checks them.
 var (
 	segmentSchema = object(
 		property{"is_campaign", booleanType},
@@ -34,10 +34,10 @@ var (
 	integerType = schema{"type": "integer"}
 )
 
-// conditionFields are the fields of each kind of condition besides "kind". The
-// tests compare them with what the parser accepts.
+// conditionFields are the fields of each kind of condition besides "kind". A test
+// checks that the parser takes every choice in here, and knows no others.
 var conditionFields = map[string][]property{
-	segment.City{}.Kind():          {{"op", oneOf("in", "not_in")}, {"values", listOf(oneOf(segment.Cities...))}},
+	segment.City{}.Kind():          {{"op", oneOf("in", "not_in")}, {"values", notEmpty(listOf(oneOf(segment.Cities...)))}},
 	segment.Event{}.Kind():         {{"event", oneOf("cart_add", "purchase")}, {"did", booleanType}, {"within_days", integerType}},
 	segment.AbandonedCart{}.Kind(): {{"within_days", integerType}},
 	segment.PurchaseCount{}.Kind(): {{"op", oneOf("gte", "lte")}, {"value", integerType}, {"within_days", integerType}},
@@ -57,6 +57,12 @@ func conditionSchemas() []schema {
 func oneOf[T any](values ...T) schema { return schema{"type": "string", "enum": values} }
 
 func listOf(items schema) schema { return schema{"type": "array", "items": items} }
+
+// notEmpty asks for at least one item. The API takes no other limit for a list.
+func notEmpty(list schema) schema {
+	list["minItems"] = 1
+	return list
+}
 
 // object describes an object that has exactly these properties.
 func object(list ...property) schema {

@@ -20,8 +20,9 @@ const (
 	// maxTokens includes the model's thinking, which is always on.
 	maxTokens = 16_000
 
-	// How long a call may take, with the retries that the SDK makes.
-	segmentLimit  = 60 * time.Second
+	// How long a call may take, with the retries that the SDK makes. The API first
+	// compiles a schema that is new to it, and the one of the segment is larger.
+	segmentLimit  = 90 * time.Second
 	messagesLimit = 120 * time.Second
 
 	// maxBody is how many bytes of a response are read. Around the text it has

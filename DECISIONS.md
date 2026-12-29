@@ -170,7 +170,7 @@ The errors for the second attempt are built from the field, the code and the num
 
 ## 17. A failing Claude call is an error, never a quiet replacement
 
-**Decision:** `internal/llm` uses the official Go SDK. With a key it always asks Claude, by default `claude-opus-5-6`, and never switches to the mock or to another model. It reads why Claude stopped before it uses any text. The audience may take 60 seconds and the text 120, including the SDK's own retries. The SDK is told to ignore its environment variables.
+**Decision:** `internal/llm` uses the official Go SDK. With a key it always asks Claude, by default `claude-opus-5-6`, and never switches to the mock or to another model. It reads why Claude stopped before it uses any text. The audience may take 90 seconds and the text 120, including the SDK's own retries. The SDK is told to ignore its environment variables.
 
 **Alternatives:** use the mock or another model when a call fails; plain HTTP without the SDK; let the SDK configure itself.
 
