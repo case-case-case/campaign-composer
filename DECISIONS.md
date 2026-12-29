@@ -59,3 +59,13 @@
 **Why:** whoever the query selects will get a message. A fixed set of fragments can be read and tested in advance. Text in a rule never becomes part of the query; an operator only chooses between the fixed fragments. `internal/audience` validates the rule again before querying, so an unknown operator or event name is an error there. In the SQL alone it would select nobody.
 
 **Cost:** the audience can only be described with the kinds of condition we have written. A new kind needs new code and tests.
+
+## 7. Length is checked on the longest real person, not on the template
+
+**Decision:** `audience.Longest` renders a text for each person who may be sent to on the channel, and keeps the values that make it longest. The limit is checked on that rendered text. Nothing calls this check yet: editing and approval aren't built.
+
+**Alternatives:** count the template; add the longest name and the longest city in the data to it.
+
+**Why:** a variable and its value differ in length, so a 150-character template can pass 160 once a name is filled in. The longest name and the longest city may belong to different people, so adding them can reject a text that fits everyone. A real case can also be named in the error, so the marketer sees why.
+
+**Cost:** each text with a variable loads the whole audience and renders it once. The error message holds a customer's first name, so it must stay out of logs and out of anything sent to Claude; the length and the limit are separate fields for that.

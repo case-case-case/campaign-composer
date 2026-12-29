@@ -1,6 +1,6 @@
 # Smart Campaign Composer
 
-A marketer will write a campaign request in Turkish, review the audience and SMS and email text that Claude proposes, and approve it for sending. So far there are the database schema, the Compose stack, health checks, seed data and the audience rules.
+A marketer will write a campaign request in Turkish, review the audience and SMS and email text that Claude proposes, and approve it for sending. So far there are the database schema, the Compose stack, health checks, seed data, the audience rules and the message rules.
 
 ## Setup
 
@@ -43,8 +43,7 @@ The api is a Go program backed by one PostgreSQL database. A one-off `setup` con
 
 Not built yet:
 
-- SQL for the audience rules
-- Claude integration and message text
+- Claude integration and writing the message text
 - campaign approval
 - sending: workers, rate limit and mock provider
 - web interface

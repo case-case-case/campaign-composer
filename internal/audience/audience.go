@@ -6,10 +6,12 @@ import (
 	"context"
 	"fmt"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 
 	"campaigncomposer/internal/channel"
+	"campaigncomposer/internal/content"
 	"campaigncomposer/internal/db"
 	"campaigncomposer/internal/segment"
 )
@@ -65,6 +67,28 @@ func People(ctx context.Context, q db.Querier, rule segment.Rule, now time.Time,
 	return people(ctx, q, "select people", `SELECT u.id, u.first_name, u.city, `+recipient+`
 		FROM users u WHERE `+consented("$1")+` AND `+where+`
 		ORDER BY u.id`, append([]any{ch}, args...))
+}
+
+// Longest returns the values of the person for whom text is longest once it is
+// rendered, among those People returns. Ties go to the lowest user ID. It is
+// empty when nobody can be reached or the text is the same for everyone.
+func Longest(ctx context.Context, q db.Querier, rule segment.Rule, now time.Time, ch channel.Channel, text string) (content.Values, error) {
+	if !content.HasVariables(text) {
+		return content.Values{}, nil
+	}
+	list, err := People(ctx, q, rule, now, ch)
+	if err != nil {
+		return content.Values{}, fmt.Errorf("find longest text: %w", err)
+	}
+	var longest content.Values
+	most := -1
+	for _, p := range list {
+		v := content.Values{FirstName: p.FirstName, City: p.City}
+		if n := utf8.RuneCountInString(content.Render(text, v)); n > most {
+			longest, most = v, n
+		}
+	}
+	return longest, nil
 }
 
 // Samples returns up to n matching users who have consent for at least one
