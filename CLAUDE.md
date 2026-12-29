@@ -1,0 +1,26 @@
+# Smart Campaign Composer
+
+## Commands
+
+- `make up` / `make down`: start and stop the app (`PORT` changes the host port, default 8080)
+- `make test-go`: all Go tests in Docker; narrow with `PKG=./internal/db RUN=TestName`
+- `go vet ./...`: quick local check
+
+## Layout
+
+- `cmd/api`: HTTP server; `cmd/setup`: runs the migrations and exits
+- `internal/db`: pool, migrations, the `Querier` interface
+- `internal/httpapi`: routes; `internal/channel`: channel names
+- `internal/testdb`: a separate database for each test
+- `migrations/`: goose SQL files, embedded in the binaries
+- `web/embed.go`: embeds `web/dist`
+- `docs/superpowers/`: design and plan
+
+## Rules
+
+- One PostgreSQL database, no Redis.
+- `docker compose up` must work on a clean copy without `.env`; tests need only Docker and make.
+- Scripts must work with GNU Make 3.81, plain `sh` and a path with spaces.
+- Logs never contain names, phone numbers, emails or message text.
+- Code, comments, commits and docs are in English.
+- Commit messages are one line, `<type>(<scope>): <subject>`, with no body or trailers. Never rewrite history.

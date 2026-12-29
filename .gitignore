@@ -1,0 +1,7 @@
+# Built frontend. .gitkeep stays so that web/embed.go compiles without a build.
+web/dist/*
+!web/dist/.gitkeep
+web/node_modules/
+
+.env
+.superpowers/

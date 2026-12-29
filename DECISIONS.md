@@ -1,0 +1,21 @@
+# Decisions
+
+## 1. PostgreSQL only, no Redis
+
+**Decision:** one PostgreSQL database holds the application data, and will also hold the send queue and the rate limiter.
+
+**Alternatives:** PostgreSQL with Redis for the queue and limiter; Kafka with separate services.
+
+**Why:** approval and queueing can be one transaction, so they can't disagree. With Redis, a crash between the two writes loses or repeats messages unless an outbox table and a relay are added. There is also only one system to run, test and explain.
+
+**Cost:** one database carries everything. At millions of messages a day the queue would probably need to move out.
+
+## 2. Go backend, Vue frontend
+
+**Decision:** Go for the server programs; Vue 3 with TypeScript for the interface, served by the api.
+
+**Alternatives:** one language on both sides, such as TypeScript with Node; a separate web server for the frontend.
+
+**Why:** goroutines and contexts suit concurrent sending workers, and Go builds small binaries that fit in one image. Vue covers the few pages needed with little setup. Serving the frontend from the api gives one address and no cross-origin setup.
+
+**Cost:** two toolchains, and types are not shared between server and interface.

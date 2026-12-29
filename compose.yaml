@@ -1,0 +1,57 @@
+# Set explicitly, because the folder name differs from clone to clone.
+name: campaign-composer
+
+# One image holds every Go program. setup builds it and the others reuse it.
+x-app: &app
+  image: campaign-composer-app
+  environment: &app-env
+    DATABASE_URL: postgres://app:app@postgres:5432/app?sslmode=disable
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: app
+      # Local only: Postgres publishes no port.
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: app
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      # Over TCP: the temporary server used during initialisation listens on the socket only.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "app", "-d", "app"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  setup:
+    <<: *app
+    build: .
+    command: ["/app/setup"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    <<: *app
+    # Built by setup; without this Compose would try to download it.
+    pull_policy: never
+    command: ["/app/api"]
+    environment:
+      <<: *app-env
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    ports:
+      - "${PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/readyz"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    depends_on:
+      postgres:
+        condition: service_healthy
+      setup:
+        condition: service_completed_successfully
+
+volumes:
+  pgdata:
