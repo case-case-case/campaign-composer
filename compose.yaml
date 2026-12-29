@@ -56,5 +56,25 @@ services:
       setup:
         condition: service_completed_successfully
 
+  # Stands in for an external SMS and email service. It has no database.
+  mock-provider:
+    image: campaign-composer-app
+    pull_policy: never
+    command: ["/app/mockprovider"]
+    environment:
+      # Empty means the default.
+      MOCK_MIN_DELAY: ${MOCK_MIN_DELAY:-}
+      MOCK_MAX_DELAY: ${MOCK_MAX_DELAY:-}
+      MOCK_SLOW_RATE: ${MOCK_SLOW_RATE:-}
+      MOCK_ERROR_RATE: ${MOCK_ERROR_RATE:-}
+      MOCK_THROTTLE_RATE: ${MOCK_THROTTLE_RATE:-}
+      MOCK_DROP_RATE: ${MOCK_DROP_RATE:-}
+      MOCK_LIMIT: ${MOCK_LIMIT:-}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8081/healthz"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
 volumes:
   pgdata:

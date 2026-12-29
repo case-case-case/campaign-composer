@@ -1,6 +1,6 @@
 # Smart Campaign Composer
 
-A marketer will write a campaign request in Turkish, review the audience and SMS and email text that Claude proposes, and approve it for sending. So far there are the database schema, the Compose stack, health checks, seed data, the audience rules and the message rules.
+A marketer will write a campaign request in Turkish, review the audience and SMS and email text that Claude proposes, and approve it for sending. So far there are the database schema, the Compose stack, health checks, seed data, the audience rules, the message rules and a mock SMS and email provider.
 
 ## Setup
 
@@ -24,6 +24,12 @@ Emails use `example.com` and phone numbers start with `+90 000`, so nothing can 
 
 A rule is a list of conditions that must all match, on city, cart and purchase events, abandoned carts, purchase count, total spent and sign-up date. `internal/segment` reads a rule from JSON, rejects unknown kinds, fields and values, and describes it in Turkish. Nothing in the running app uses it yet.
 
+## Mock provider
+
+The `mock-provider` service stands in for an external SMS and email service, and nothing in the app calls it yet. It takes `POST /v1/sms/messages` and `POST /v1/email/messages` with an `Idempotency-Key` header, accepts each key once, and allows 100 requests per second on each channel. By default it is also sometimes slow, fails, asks the sender to wait or drops the connection; `.env.example` lists the settings. `GET /v1/log` shows requests and deliveries, and `PUT /control/faults` scripts the next answers of a channel, for example `{"channel":"sms","faults":["drop","429:2"]}`.
+
+It publishes no port, so call it from inside the Compose network. It keeps everything in memory: a restart forgets the accepted keys, and the duplicate protection with them.
+
 ## Tests
 
 The Go tests need only Docker and make. They run in containers against a temporary PostgreSQL.
@@ -45,5 +51,5 @@ Not built yet:
 
 - Claude integration and writing the message text
 - campaign approval
-- sending: workers, rate limit and mock provider
+- sending: workers and rate limit
 - web interface
