@@ -299,3 +299,15 @@ func TestDescribe(t *testing.T) {
 		t.Errorf("no conditions: got %q", got)
 	}
 }
+
+func TestInputSizeIsLimited(t *testing.T) {
+	const rule = `{"conditions":[{"kind":"abandoned_cart","within_days":30}]}`
+	atLimit := rule + strings.Repeat(" ", 16384-len(rule))
+	if _, err := ParseRule([]byte(atLimit)); err != nil {
+		t.Errorf("16384 bytes: %v", err)
+	}
+	_, err := ParseRule([]byte(atLimit + " "))
+	if want := "rule: must be at most 16384 bytes"; err == nil || err.Error() != want {
+		t.Errorf("16385 bytes: got %v, want %q", err, want)
+	}
+}

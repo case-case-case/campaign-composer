@@ -9,7 +9,11 @@ import (
 	"strconv"
 )
 
-const maxConditions = 10
+const (
+	maxConditions = 10
+	// maxRuleBytes bounds the work and the size of the errors. A real rule is a few KB.
+	maxRuleBytes = 16 * 1024
+)
 
 // Condition is one test a user has to pass.
 type Condition interface {
@@ -30,6 +34,9 @@ type Rule struct {
 // exact field names and types, corrects the spelling of city names, and reports
 // every problem it finds.
 func ParseRule(data []byte) (Rule, error) {
+	if len(data) > maxRuleBytes {
+		return Rule{}, fmt.Errorf("rule: must be at most %d bytes", maxRuleBytes)
+	}
 	if !json.Valid(data) {
 		return Rule{}, errors.New("rule: not a single valid JSON document")
 	}

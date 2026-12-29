@@ -36,7 +36,7 @@
 
 **Alternatives:** nested and/or groups.
 
-**Why:** Claude's structured output doesn't support recursive schemas, and a flat list is easier to show and edit. A condition that is always true, such as "at least 0 purchases", is rejected, because it would target everyone without the confirmation that the design requires for such a rule.
+**Why:** Claude's structured output doesn't support recursive schemas, and a flat list is easier to show and edit. "At least 0" comparisons are rejected, because they match everyone but would not get the confirmation that the design requires for a rule that targets everyone. Other rules can still reach everyone or nearly everyone, such as one that names every city or one with a very high "at most" limit, so approval will have to compare the audience with the total number of users. That isn't built yet.
 
 **Cost:** "or" across different kinds of condition isn't supported. "Or" between cities works, because one condition takes several.
 
