@@ -3,6 +3,7 @@ package segment
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 
 	"campaigncomposer/internal/strictjson"
@@ -36,6 +37,9 @@ var readers = map[string]func(*fields) Condition{
 		return SignedUp{Op: f.str("op"), Days: f.integer("days")}
 	},
 }
+
+// Kinds lists the names of all kinds of condition, in alphabetical order.
+func Kinds() []string { return slices.Sorted(maps.Keys(readers)) }
 
 // City selects users by the city they live in.
 type City struct {

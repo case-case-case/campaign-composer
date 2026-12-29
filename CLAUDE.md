@@ -5,6 +5,7 @@
 - `make up` / `make down`: start and stop the app (`PORT` changes the host port, default 8080)
 - `make test-go`: all Go tests in Docker; narrow with `PKG=./internal/db RUN=TestName`
 - `go vet ./...`: quick local check
+- `go test ./internal/llm -run TestRequests -update`: writes the requests in `testdata` again after a change to a prompt or schema
 
 ## Layout
 
@@ -18,7 +19,7 @@
 - `internal/content`: message rules (variables, length limits, SMS parts, links the brief does not have)
 - `internal/campaign`: drafts and edits by revision, the review of a draft (problems, confirmations, samples), and the approval that creates the messages
 - `internal/strictjson`: reads JSON objects from outside by exact names, without repeats
-- `internal/llm`: the model interface and its errors, the reader that streams text out of partial JSON, and the mock model
+- `internal/llm`: the model interface and its errors, the Claude client with its prompts and schemas, the reader that streams text out of partial JSON, and the mock model
 - `internal/generate`: turns a brief into a saved draft: two model calls, the checks of their answers, one second attempt, progress events
 - `internal/ratelimit`: send slots and pauses for each channel, shared by all workers through `send_slots`
 - `internal/provider`: client for the SMS and email service: one request for each `Send`, its outcome and `Retry-After`

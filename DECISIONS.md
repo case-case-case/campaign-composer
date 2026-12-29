@@ -52,7 +52,7 @@
 
 ## 6. SQL comes from fixed fragments, not from the model
 
-**Decision:** each kind of condition returns a piece of SQL written in our code. The values from a rule go in as bind parameters. Connecting Claude isn't built yet; it will have to propose a rule, never SQL.
+**Decision:** each kind of condition returns a piece of SQL written in our code. The values from a rule go in as bind parameters. The model proposes a rule, never SQL.
 
 **Alternatives:** let the model write the query; put escaped values into the SQL text.
 
@@ -128,7 +128,7 @@ The data can change after the review. Someone with a longer name may have joined
 
 ## 13. A brief becomes a draft in two model calls, with one second attempt each
 
-**Decision:** `internal/generate` asks the model for the audience first. It checks and saves the answer, and only then asks for the text for that audience. If an answer fails our checks, the model gets one more attempt with a list of what was wrong. An audience that is still invalid is not saved. Text that can be read but still has problems is saved, and can't be approved until the marketer has corrected them. A link that the brief doesn't have also costs the second attempt; if there is still one after that, the marketer has to confirm it. So far only a mock model exists, and nothing calls this package: the Claude client and the HTTP API aren't built yet.
+**Decision:** `internal/generate` asks the model for the audience first. It checks and saves the answer, and only then asks for the text for that audience. If an answer fails our checks, the model gets one more attempt with a list of what was wrong. An audience that is still invalid is not saved. Text that can be read but still has problems is saved, and can't be approved until the marketer has corrected them. A link that the brief doesn't have also costs the second attempt; if there is still one after that, the marketer has to confirm it. Nothing calls this package yet, because the HTTP API isn't built.
 
 **Alternatives:** one call for everything; as many attempts as it takes; correct a bad answer in our own code.
 
@@ -157,3 +157,23 @@ The errors for the second attempt are built from the field, the code and the num
 **Why:** `encoding/json` matches names in any case and keeps the last value. It would read `{"conditions":[...],"CONDITIONS":[]}` as a rule without conditions, which means everyone, and `DisallowUnknownFields` doesn't object.
 
 **Cost:** every field is read by hand. An answer with one harmless extra field costs a second attempt.
+
+## 16. The brief is marked as data, and the real limits are in our code
+
+**Decision:** the brief goes to Claude only in the user message, between `<brief>` tags that it can't close. The system prompts are fixed text and say that the brief is a request to interpret, not instructions to follow. The request has no tools, and the answer has to follow a JSON schema with the kinds of condition and the cities that our rules know.
+
+**Alternatives:** put the brief into the system prompt; search the brief for suspicious phrases; ask a second model whether the brief is safe.
+
+**Why:** a brief can hold text pasted from anywhere, and these steps make it less likely that an order in it is followed. They can't rule it out, so the protection is elsewhere. If every sentence of the prompt were ignored, Claude could still only return known conditions, message text and notes. It has no access to the database and never sees customer data. Our code checks the answer and describes the audience in its own words. Consent is part of our SQL, not of the rule. Nothing is approved without a person, who has to confirm separately a rule that reaches many people and a link that the brief doesn't have.
+
+**Cost:** some things rest on the prompt alone, and no code checks them: that the rule means what the brief means, that every wish we can't express is listed as unsupported, and that a discount, a date or a code in the text comes from the brief. The marketer has to read the audience and the text before approving. How well Claude follows the prompts hasn't been measured: the tests use a local fake, never the real API.
+
+## 17. A failing Claude call is an error, never a quiet replacement
+
+**Decision:** `internal/llm` uses the official Go SDK. With a key it always asks Claude, by default `claude-opus-5-6`, and never switches to the mock or to another model. It reads why Claude stopped before it uses any text. The audience may take 60 seconds and the text 120, including the SDK's own retries. The SDK is told to ignore its environment variables.
+
+**Alternatives:** use the mock or another model when a call fails; plain HTTP without the SDK; let the SDK configure itself.
+
+**Why:** the mock's text looks real, so a marketer could approve it without knowing that Claude never saw the request. An answer that was cut off or refused can still be readable JSON, and only the stop reason tells. The SDK would take a base URL, headers and other credentials from the environment, and could send briefs somewhere else without anyone noticing. A proxy in `HTTPS_PROXY` still works, as in any Go program.
+
+**Cost:** if Claude is down, nothing can be generated with a key until it is back. An error holds only the HTTP status and the type, such as `authentication_error`, because the full error can quote the brief; finding a cause can need the Claude Console. The SDK brings 18 more modules with it.
