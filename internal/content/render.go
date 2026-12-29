@@ -28,8 +28,16 @@ type Values struct {
 }
 
 // Normalize is for text as it arrives, so that a letter typed as two code
-// points counts, and is sent, as one.
+// points counts, and is sent, as one, and so that line breaks are all "\n". It
+// drops other control characters but tab: PostgreSQL can't even store NUL.
 func Normalize(s string) string {
+	s = strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(s)
+	s = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) && r != '\n' && r != '\t' {
+			return -1
+		}
+		return r
+	}, s)
 	return strings.TrimSpace(norm.NFC.String(s))
 }
 

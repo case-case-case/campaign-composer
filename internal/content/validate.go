@@ -5,7 +5,10 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
 
 	"campaigncomposer/internal/channel"
 )
@@ -42,7 +45,12 @@ type field struct {
 	empty   string // what to say when it is blank
 }
 
+// maxUnknown is how many unknown variables of one field are reported.
+const maxUnknown = 5
+
 // Validate checks the fields of the enabled channels, after personalisation.
+// The text must have been through Normalize, and be sent as it is here:
+// otherwise the lengths are wrong and control characters get through.
 // longest holds, by field, the values that make that field longest; a field
 // without them is checked with the fallback name.
 func Validate(d Draft, channels []channel.Channel, longest map[string]Values) []Problem {
@@ -71,11 +79,12 @@ func (f field) check(v Values) []Problem {
 	add := func(code, message string) {
 		problems = append(problems, Problem{Field: f.name, Code: code, Message: message})
 	}
-	if strings.TrimSpace(f.text) == "" {
+	rendered := Render(f.text, v)
+	if !strings.ContainsFunc(rendered, visible) {
 		add("empty", f.empty)
 		return problems
 	}
-	if n := utf8.RuneCountInString(Render(f.text, v)); n > f.limit {
+	if n := utf8.RuneCountInString(rendered); n > f.limit {
 		add("too_long", tooLong(f.text, v, n, f.limit))
 		problems[0].Length, problems[0].Limit = n, f.limit
 	}
@@ -87,33 +96,48 @@ func (f field) check(v Values) []Problem {
 	// What is left after the variables must have no double braces. A space takes
 	// their place, so that the braces around one don't join up.
 	rest := variable.ReplaceAllStringFunc(f.text, func(name string) string {
-		if name != firstNameVar && name != cityVar && !slices.Contains(unknown, name) {
+		if name != firstNameVar && name != cityVar && len(unknown) < maxUnknown && !slices.Contains(unknown, name) {
 			unknown = append(unknown, name)
 		}
 		return " "
 	})
+	// Full-width braces look the same, and a variable with single braces would
+	// be sent as written.
+	rest = norm.NFKC.String(rest)
 	for _, name := range unknown {
 		add("unknown_variable", fmt.Sprintf("“%s” diye bir alan yok. Yalnızca %s ve %s kullanın.",
 			shorten(name, 30), firstNameVar, cityVar))
 	}
-	if strings.Contains(rest, "{{") || strings.Contains(rest, "}}") {
+	broken := []string{"{{", "}}", firstNameVar[1 : len(firstNameVar)-1], cityVar[1 : len(cityVar)-1]}
+	if slices.ContainsFunc(broken, func(s string) bool { return strings.Contains(rest, s) }) {
 		add("broken_variable", fmt.Sprintf("Eksik ya da hatalı yazılmış bir {{ }} var. "+
 			"Alanı %s ya da %s biçiminde yazın, ya da parantezleri silin.", firstNameVar, cityVar))
 	}
 	return problems
 }
 
+// visible reports whether r shows on a screen.
+func visible(r rune) bool {
+	// U+2800 is the empty Braille pattern.
+	return !unicode.IsSpace(r) && !unicode.IsControl(r) && r != '\u2800' &&
+		!unicode.In(r, unicode.Cf, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector)
+}
+
 // tooLong names the case that is too long, so that the marketer can see why a
 // short template breaks the limit.
 func tooLong(text string, v Values, length, limit int) string {
-	switch name := clean(v.FirstName); {
+	subject, unnamed, value := "adı", "Adı", v.FirstName
+	switch {
 	case !HasVariables(text):
 		return fmt.Sprintf("%d karakter, en fazla %d olabilir.", length, limit)
-	case name == "":
-		return fmt.Sprintf("Adı kayıtlı olmayan kişiler için %d karakter oluyor, en fazla %d olabilir.", length, limit)
-	default:
-		return fmt.Sprintf("“%s” adı için %d karakter oluyor, en fazla %d olabilir.", name, length, limit)
+	case !strings.Contains(text, firstNameVar):
+		subject, unnamed, value = "şehri", "Şehri", v.City
 	}
+	who := unnamed + " kayıtlı olmayan kişiler"
+	if value = clean(value); value != "" {
+		who = "“" + value + "” " + subject
+	}
+	return fmt.Sprintf("%s için %d karakter oluyor, en fazla %d olabilir.", who, length, limit)
 }
 
 // shorten cuts s to n code points and marks the cut.

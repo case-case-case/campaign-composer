@@ -66,9 +66,9 @@
 
 **Alternatives:** count the template; add the longest name and the longest city in the data to it.
 
-**Why:** a variable and its value differ in length, so a 150-character template can pass 160 once a name is filled in. The longest name and the longest city may belong to different people, so adding them can reject a text that fits everyone. A real case can also be named in the error, so the marketer sees why.
+**Why:** a variable and its value differ in length. `{{city}}` is 8 characters, so a 159-character template that uses it once is 161 for someone in Diyarbakır, and each further use of a long value adds more. The longest name and the longest city may belong to different people, so adding them can reject a text that fits everyone. A real case can also be named in the error, so the marketer sees why.
 
-**Cost:** each text with a variable loads the whole audience and renders it once. The error message holds a customer's first name, so it must stay out of logs and out of anything sent to Claude; the length and the limit are separate fields for that.
+**Cost:** each text with a variable loads the whole audience and renders it once. The error message holds a customer's first name, or city, so it must stay out of logs and out of anything sent to Claude; the length and the limit are separate fields for that.
 
 ## 8. Spaced send slots that expire, not a token bucket
 

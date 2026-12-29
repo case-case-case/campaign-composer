@@ -288,7 +288,7 @@ func TestForeignURLs(t *testing.T) {
 		{"scheme, www and path", "", "Bak https://x.co/a, www.x.co ya da x.com/indirim.",
 			[]string{"https://x.co/a", "www.x.co", "x.com/indirim"}},
 		{"ordinary text", "", "%30'a varan indirim 24.00'a kadar vb. ürünlerde. Dr.Ali 1.500,50 TL/adet", nil},
-		{"bare domains", "", "ornek.com, ORNEK.COM.TR! bit.ly shop.istanbul",
+		{"bare domains", "", "ornek.com, ORNEK.COM.TR! bit.ly shop.invalid",
 			[]string{"ornek.com", "ORNEK.COM.TR", "bit.ly"}},
 		{"any case", "", "HTTP://X.CO WWW.ornek.fr Https://a.example",
 			[]string{"HTTP://X.CO", "WWW.ornek.fr", "Https://a.example"}},
