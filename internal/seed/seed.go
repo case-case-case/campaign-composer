@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math/big"
 	"math/rand/v2"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -20,6 +21,7 @@ const (
 	userCount = 5000
 	day       = 24 * time.Hour
 	history   = 90 * day // how far back events go
+	istanbul  = "İstanbul"
 )
 
 // edgeWindows are the day counts that briefs commonly ask about.
@@ -42,6 +44,9 @@ var lastNames = []string{
 	"Aydın", "Özdemir", "Arslan", "Doğan", "Kılıç", "Aslan", "Çetin", "Kara",
 	"Koç", "Kurt", "Özkan", "Şimşek", "Polat", "Korkmaz", "Güneş", "Aktaş",
 }
+
+var otherCities = slices.DeleteFunc(slices.Clone(segment.Cities),
+	func(c string) bool { return c == istanbul })
 
 // Prices are in kuruş, so that amounts stay exact.
 var products = []struct {
@@ -127,9 +132,9 @@ func firstName(rng *rand.Rand) string {
 // city puts about 30% of users in İstanbul and spreads the rest evenly.
 func city(rng *rand.Rand) string {
 	if rng.Float64() < 0.3 {
-		return segment.Cities[0]
+		return istanbul
 	}
-	return pick(rng, segment.Cities[1:])
+	return pick(rng, otherCities)
 }
 
 // consents says yes to SMS for about 70% of users and to email for about 80%.
@@ -187,7 +192,7 @@ func addWindowEdges(users []user, now time.Time) {
 	for _, days := range edgeWindows {
 		for _, offset := range []time.Duration{time.Hour, -time.Hour} {
 			u := &users[i]
-			u.city = segment.Cities[0]
+			u.city = istanbul
 			u.signedUpAt = now.Add(-365 * day)
 			u.consents = []consent{{channel.SMS, true}, {channel.Email, true}}
 			u.events = []event{{
