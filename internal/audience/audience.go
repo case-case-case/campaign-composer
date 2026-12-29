@@ -1,0 +1,109 @@
+// Package audience selects the people a segment rule reaches. Whoever it returns
+// will get a message.
+package audience
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"campaigncomposer/internal/channel"
+	"campaigncomposer/internal/db"
+	"campaigncomposer/internal/segment"
+)
+
+// Counts says how many people a rule matches, and how many of them may be sent
+// to on each channel.
+type Counts struct {
+	Matching, SMS, Email int
+}
+
+// Person is one matching user.
+type Person struct {
+	UserID    int64
+	FirstName string
+	City      string
+	Recipient string // phone number or email address
+}
+
+// Count counts in one query, so that the numbers come from the same moment.
+func Count(ctx context.Context, q db.Querier, rule segment.Rule, now time.Time) (Counts, error) {
+	where, args := rule.Where(now, 3)
+	var c Counts
+	err := q.QueryRow(ctx, `SELECT count(*),
+		count(*) FILTER (WHERE `+consented("$1")+`),
+		count(*) FILTER (WHERE `+consented("$2")+`)
+		FROM users u WHERE `+where,
+		append([]any{channel.SMS, channel.Email}, args...)...).Scan(&c.Matching, &c.SMS, &c.Email)
+	if err != nil {
+		return Counts{}, fmt.Errorf("count audience: %w", err)
+	}
+	return c, nil
+}
+
+// People returns the matching users who have consent for the channel, ordered
+// by user ID.
+func People(ctx context.Context, q db.Querier, rule segment.Rule, now time.Time, ch channel.Channel) ([]Person, error) {
+	var recipient string
+	switch ch {
+	case channel.SMS:
+		recipient = "u.phone"
+	case channel.Email:
+		recipient = "u.email"
+	default:
+		return nil, fmt.Errorf("select people: unknown channel %q", ch)
+	}
+	where, args := rule.Where(now, 2)
+	return people(ctx, q, `SELECT u.id, u.first_name, u.city, `+recipient+`
+		FROM users u WHERE `+consented("$1")+` AND `+where+`
+		ORDER BY u.id`, append([]any{ch}, args...))
+}
+
+// Samples returns up to n matching users who have consent for at least one
+// channel, ordered by user ID. Recipient is left empty: a preview needs names
+// and cities only.
+func Samples(ctx context.Context, q db.Querier, rule segment.Rule, now time.Time, n int) ([]Person, error) {
+	where, args := rule.Where(now, 2)
+	return people(ctx, q, `SELECT u.id, u.first_name, u.city, ''
+		FROM users u WHERE EXISTS (SELECT FROM consents c WHERE c.user_id = u.id AND c.granted)
+		AND `+where+`
+		ORDER BY u.id LIMIT $1`, append([]any{n}, args...))
+}
+
+// IDs returns every matching user, with or without consent. It is for evals,
+// not for sending.
+func IDs(ctx context.Context, q db.Querier, rule segment.Rule, now time.Time) (map[int64]bool, error) {
+	where, args := rule.Where(now, 1)
+	rows, err := q.Query(ctx, `SELECT u.id FROM users u WHERE `+where, args...)
+	if err != nil {
+		return nil, fmt.Errorf("select user IDs: %w", err)
+	}
+	list, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return nil, fmt.Errorf("select user IDs: %w", err)
+	}
+	ids := make(map[int64]bool, len(list))
+	for _, id := range list {
+		ids[id] = true
+	}
+	return ids, nil
+}
+
+// consented is true when the user has agreed to the channel. No row means no.
+func consented(channelArg string) string {
+	return "EXISTS (SELECT FROM consents c WHERE c.user_id = u.id AND c.channel = " + channelArg + " AND c.granted)"
+}
+
+func people(ctx context.Context, q db.Querier, sql string, args []any) ([]Person, error) {
+	rows, err := q.Query(ctx, sql, args...)
+	if err != nil {
+		return nil, fmt.Errorf("select people: %w", err)
+	}
+	found, err := pgx.CollectRows(rows, pgx.RowToStructByPos[Person])
+	if err != nil {
+		return nil, fmt.Errorf("select people: %w", err)
+	}
+	return found, nil
+}

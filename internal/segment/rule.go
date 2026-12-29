@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"time"
 )
 
 const (
@@ -23,6 +24,9 @@ type Condition interface {
 	Validate() error
 	// Describe says in Turkish what a valid condition selects.
 	Describe() string
+	// where returns a fixed piece of SQL that is true for the users selected, and
+	// adds its values to a.
+	where(a *args, now time.Time) string
 }
 
 // Rule selects the users who match all of its conditions. No conditions means everyone.

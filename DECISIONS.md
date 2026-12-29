@@ -49,3 +49,13 @@
 **Why:** someone who bought something and then left a new cart has still abandoned that cart. On the seeded data, for İstanbul and 30 days, the two readings select 351 and 206 people (measured by the project lead). The screen will show which reading was used.
 
 **Cost:** the request can be meant the other way, and then the audience is larger than the marketer wanted.
+
+## 6. SQL comes from fixed fragments, not from the model
+
+**Decision:** each kind of condition returns a piece of SQL written in our code. The values from a rule go in as bind parameters. Connecting Claude isn't built yet; it will have to propose a rule, never SQL.
+
+**Alternatives:** let the model write the query; put escaped values into the SQL text.
+
+**Why:** whoever the query selects will get a message. A fixed set of fragments can be read and tested in advance. Text in a rule can't change the query. An unknown operator or event name selects nobody.
+
+**Cost:** the audience can only be described with the kinds of condition we have written. A new kind needs new code and tests.

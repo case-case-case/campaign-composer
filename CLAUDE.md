@@ -12,7 +12,8 @@
 - `internal/db`: pool, migrations, the `Querier` interface
 - `internal/httpapi`: routes; `internal/channel`: channel names
 - `internal/seed`: fake users, consents and events
-- `internal/segment`: the city list and segment rules (strict parsing, validation, Turkish descriptions)
+- `internal/segment`: the city list and segment rules (strict parsing, validation, Turkish descriptions, the SQL for a rule)
+- `internal/audience`: counts and selects the people a rule reaches
 - `internal/testdb`: a separate database for each test
 - `migrations/`: goose SQL files, embedded in the binaries
 - `web/embed.go`: embeds `web/dist`
