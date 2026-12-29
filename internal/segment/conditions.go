@@ -96,7 +96,7 @@ func (PurchaseCount) Kind() string { return "purchase_count" }
 func (p PurchaseCount) Validate() error {
 	return errors.Join(
 		oneOf("op", p.Op, "gte", "lte"),
-		between("value", p.Value, 0, maxPurchases),
+		between("value", p.Value, lowest(p.Op), maxPurchases),
 		between("within_days", p.WithinDays, 1, maxDays),
 	)
 }
@@ -113,7 +113,7 @@ func (TotalSpent) Kind() string { return "total_spent" }
 func (t TotalSpent) Validate() error {
 	return errors.Join(
 		oneOf("op", t.Op, "gte", "lte"),
-		between("amount_try", t.AmountTRY, 0, maxAmountTRY),
+		between("amount_try", t.AmountTRY, lowest(t.Op), maxAmountTRY),
 		between("within_days", t.WithinDays, 1, maxDays),
 	)
 }
@@ -131,6 +131,15 @@ func (s SignedUp) Validate() error {
 		oneOf("op", s.Op, "within", "before"),
 		between("days", s.Days, 1, maxDays),
 	)
+}
+
+// lowest is the smallest number a comparison may use. "At least 0" is true for
+// everyone, while "at most 0" means none.
+func lowest(op string) int {
+	if op == "gte" {
+		return 1
+	}
+	return 0
 }
 
 func oneOf(field, value, first, second string) error {

@@ -7,9 +7,13 @@ import (
 )
 
 // fold reduces a city name to a form that ignores case, surrounding space and
-// Turkish accents, including the dot on i. It is only used for matching.
+// Turkish accents, including the dot on i, whether an accent is part of its
+// letter or a separate combining mark. It is only used for matching.
 func fold(s string) string {
 	return strings.Map(func(r rune) rune {
+		if unicode.Is(unicode.Mn, r) {
+			return -1
+		}
 		switch r {
 		case 'ı', 'İ':
 			return 'i'
