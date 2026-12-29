@@ -29,6 +29,8 @@ The api is a Go program backed by one PostgreSQL database. A one-off `setup` con
 
 ## Known limitations
 
+- There is no login, so the app only listens on this computer (`127.0.0.1`).
+
 Not built yet:
 
 - seed data

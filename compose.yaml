@@ -27,6 +27,8 @@ services:
   setup:
     <<: *app
     build: .
+    # Build on every up, so new code is never run from an old image and nothing is pulled.
+    pull_policy: build
     command: ["/app/setup"]
     depends_on:
       postgres:
@@ -41,7 +43,8 @@ services:
       <<: *app-env
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
     ports:
-      - "${PORT:-8080}:8080"
+      # This computer only: the app has no login.
+      - "127.0.0.1:${PORT:-8080}:8080"
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/readyz"]
       interval: 2s

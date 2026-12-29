@@ -12,10 +12,20 @@
 
 ## 2. Go backend, Vue frontend
 
-**Decision:** Go for the server programs; Vue 3 with TypeScript for the interface, served by the api.
+**Decision:** Go for the server programs; Vue 3 with TypeScript for the interface, which will be served by the api.
 
 **Alternatives:** one language on both sides, such as TypeScript with Node; a separate web server for the frontend.
 
-**Why:** goroutines and contexts suit concurrent sending workers, and Go builds small binaries that fit in one image. Vue covers the few pages needed with little setup. Serving the frontend from the api gives one address and no cross-origin setup.
+**Why:** goroutines and contexts suit concurrent sending workers, and Go builds small binaries that fit in one image. Vue covers the few pages needed with little setup. Serving the frontend from the api will give one address and no cross-origin setup.
 
 **Cost:** two toolchains, and types are not shared between server and interface.
+
+## 3. The app listens on this computer only
+
+**Decision:** Compose publishes the api on `127.0.0.1`, not on every network interface.
+
+**Alternatives:** publish on all interfaces; add a login.
+
+**Why:** there is no login, so anyone who can reach the app can use all of it. A login is outside the scope of this project.
+
+**Cost:** it can't be opened from another device without editing `compose.yaml`.
