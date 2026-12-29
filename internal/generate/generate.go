@@ -16,7 +16,6 @@ import (
 	"campaigncomposer/internal/channel"
 	"campaigncomposer/internal/content"
 	"campaigncomposer/internal/llm"
-	"campaigncomposer/internal/strictjson"
 )
 
 // What Run can generate.
@@ -115,7 +114,7 @@ func (r *Runner) Run(ctx context.Context, id string, revision int, part string, 
 	}
 	// If this can't be sent either, the first error is still the one that matters.
 	_ = j.send("error", errorData{internal, advice[internal]})
-	return fmt.Errorf("generate %s: %w", part, err)
+	return fmt.Errorf("generate: %w", err)
 }
 
 // job is one Run.
@@ -137,7 +136,7 @@ func (j *job) send(name string, data any) error {
 
 func (j *job) run(ctx context.Context, id string, revision int, part string) error {
 	if part != All && part != Messages {
-		return fmt.Errorf("unknown part %s", strictjson.Quote(part))
+		return errors.New("unknown part")
 	}
 	c, err := j.Campaigns.Get(ctx, id)
 	if err != nil {

@@ -80,7 +80,7 @@ func (f field) check(v Values) []Problem {
 		problems = append(problems, Problem{Field: f.name, Code: code, Message: message})
 	}
 	rendered := Render(f.text, v)
-	if !strings.ContainsFunc(rendered, visible) {
+	if IsBlank(rendered) {
 		add("empty", f.empty)
 		return problems
 	}
@@ -115,6 +115,9 @@ func (f field) check(v Values) []Problem {
 	}
 	return problems
 }
+
+// IsBlank reports whether nothing of the text shows on a screen.
+func IsBlank(text string) bool { return !strings.ContainsFunc(text, visible) }
 
 // visible reports whether r shows on a screen.
 func visible(r rune) bool {

@@ -159,6 +159,20 @@ func (f facts) problems(c Campaign) []content.Problem {
 		return []content.Problem{{Field: "audience", Code: "nobody_reachable",
 			Message: "Bu hedef kitlede açık kanallardan mesaj alabilecek kimse yok. Koşulları ya da kanalları değiştirin."}}
 	}
+	return f.textProblems(c)
+}
+
+// TextProblems checks the text of a draft by the rules of the review, also when
+// nobody can be reached.
+func (s *Service) TextProblems(ctx context.Context, c Campaign) ([]content.Problem, error) {
+	f, err := look(ctx, s.Pool, c, s.Now())
+	if err != nil {
+		return nil, fmt.Errorf("check text: %w", err)
+	}
+	return f.textProblems(c), nil
+}
+
+func (f facts) textProblems(c Campaign) []content.Problem {
 	var problems []content.Problem
 	for _, ch := range channel.All {
 		if !slices.Contains(c.Channels, ch) {

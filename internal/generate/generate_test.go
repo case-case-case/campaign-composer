@@ -444,7 +444,7 @@ func TestSegmentAnswerIsStrict(t *testing.T) {
 	}
 
 	// At the limits. Blank parts don't count.
-	parts := append(slices.Clone(distinct[:19]), strings.Repeat("ş", 200), " ", "\\u0000")
+	parts := append(slices.Clone(distinct[:19]), strings.Repeat("ş", 200), " ", "\\u0000", "\\u200b \\u2060", "\\u2800")
 	c := f.create(brief)
 	f.mustRun(&script{t: t, segments: []reply{{out: answer("true", "[]", `["`+strings.Join(parts, `","`)+`"]`, `["email"]`)}},
 		messages: []reply{{out: goodMessages}}}, c, generate.All)
@@ -588,8 +588,8 @@ func TestOldRevisionMakesNoCall(t *testing.T) {
 	f.mustRun(&script{t: t}, campaign.Campaign{ID: "6f1c1b0e-8f43-4f3a-9d0e-111111111111", Revision: 1}, generate.All)
 	f.wantNames("error")
 	f.wantError("not_found")
-	if err := f.run(&script{t: t}, c, "text"); err == nil {
-		t.Error("an unknown part returned no error")
+	if err := f.run(&script{t: t}, c, "secret"); err == nil || strings.Contains(err.Error(), "secret") {
+		t.Errorf("an unknown part returned %v", err)
 	}
 	f.wantNames("error")
 	f.wantError("internal")
@@ -809,6 +809,62 @@ func TestTextIsNormalised(t *testing.T) {
 	f.mustRun(&script{t: t, messages: []reply{{out: out}}}, c, generate.Messages)
 	if saved := f.get(c.ID); saved.Draft.SMSBody != strings.Repeat("ş", 160) {
 		t.Errorf("saved %q", saved.Draft.SMSBody)
+	}
+}
+
+// The text is checked for the people of its own channel, and as the review does
+// if there are none: a length that depends on a name isn't a problem then.
+func TestLengthIsCheckedPerChannel(t *testing.T) {
+	text := func(sms, subject string) string {
+		return `{"sms_body":"` + sms + `","email_subject":"` + subject + `","email_body":"Metin"}`
+	}
+	x := func(n int) string { return strings.Repeat("x", n) }
+	for _, tt := range []struct {
+		name    string
+		accepts []channel.Channel // of the person with the long name
+		sms     bool              // whether Ayşe accepts SMS
+		out     string
+		want    []string // the errors for the second attempt, or none
+	}{
+		{"long name by email only", both[1:], true, text(x(145)+"{{first_name}}", x(70)+"{{first_name}}"),
+			[]string{"email_subject: is up to 95 characters long once the variables are filled in, the limit is 80"}},
+		{"long name by SMS only", both[:1], true, text(x(145)+"{{first_name}}", x(70)+"{{first_name}}"),
+			[]string{"sms_body: is up to 170 characters long once the variables are filled in, the limit is 160"}},
+		{"nobody by SMS", both[1:], false, text(x(150)+"{{first_name}}", "Konu"), nil},
+		{"nobody by SMS, too long for anyone", both[1:], false, text(x(161), "Konu"),
+			[]string{"sms_body: is up to 161 characters long once the variables are filled in, the limit is 160"}},
+	} {
+		f := &fixture{Service: &campaign.Service{Pool: testdb.New(t), Now: func() time.Time { return now }}, t: t, ctx: context.Background()}
+		f.add("Zübeyde Hatun Karamanoğlu", "İstanbul", tt.accepts...)
+		if tt.sms {
+			f.add("Ayşe", "İstanbul", both...)
+		}
+		c := f.withAudience(both...)
+		model := &script{t: t, messages: slices.Repeat([]reply{{out: tt.out}}, 2)}
+		f.mustRun(model, c, generate.Messages)
+		var got []string
+		if len(model.messageRequests) == 2 {
+			got = model.messageRequests[1].Errors
+		}
+		if !slices.Equal(got, tt.want) {
+			t.Errorf("%s: errors %q, want %q", tt.name, got, tt.want)
+		}
+		if codes := f.codes(f.get(c.ID)); len(codes) != len(tt.want) {
+			t.Errorf("%s: the review has %q", tt.name, codes)
+		}
+	}
+
+	// The rest of the text is checked even when nobody can be reached at all.
+	f := setup(t)
+	c := f.create(brief)
+	c, err := f.SaveSegment(f.ctx, c.ID, c.Revision, segment.Rule{Conditions: []segment.Condition{segment.City{Op: "in", Values: []string{"Bursa"}}}}, nil, both)
+	if err != nil {
+		t.Fatal(err)
+	}
+	model := &script{t: t, messages: []reply{{out: badMessages}, {out: goodMessages}}}
+	f.mustRun(model, c, generate.Messages)
+	if errs := model.messageRequests[1].Errors; len(errs) != 1 || !strings.HasPrefix(errs[0], "sms_body: has an unknown variable") {
+		t.Errorf("nobody reachable: errors %q", errs)
 	}
 }
 

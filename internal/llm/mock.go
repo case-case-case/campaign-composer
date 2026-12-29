@@ -3,6 +3,7 @@ package llm
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"regexp"
 	"slices"
 	"strconv"
@@ -23,9 +24,10 @@ const (
 	defaultDays = 30
 )
 
-// Mock stands in for the model when there is no API key. It looks for a few
-// words in the brief, always answers the same, and puts what it recognises but
-// can't express into "unsupported". Its text promises nothing that isn't in the
+// Mock stands in for the model when there is no API key. It reads a few fixed
+// phrases, always answers the same, and doesn't try to understand more. What
+// looks like a limit and isn't one of these phrases goes into "unsupported",
+// and nothing in there is applied. Its text promises nothing that isn't in the
 // brief. Delay is the time between two pieces of streamed text.
 type Mock struct {
 	Delay time.Duration
@@ -36,8 +38,17 @@ func NewMock() Client { return &Mock{Delay: pieceDelay} }
 
 func (*Mock) Name() string { return "mock" }
 
-// Patterns are matched against folded words with one space between them, so they
-// only need lower case and no Turkish letters.
+// The patterns see the brief as folded words with one space between them, so they
+// only need lower case and no Turkish letters. A punctuation mark is a word of
+// its own, and "|" stands for a word that has been read already.
+const (
+	word  = `[^ |.,:][^ |]*`
+	gap   = `(?: [^ |.][^ |]*)` // a word in between, in the same sentence
+	count = `(?:[^ |]*\d[^ |]*|(?:iki|uc|dort|bes|alti|yedi|sekiz|dokuz|on|yirmi|otuz|elli|yuz|bin)(?:'?[dt][ae]n)?)`
+	buy   = `(?:satin al|satin alma yap|alisveris yap|siparis ver)`
+	until = `('[a-z]{1,3} (?:varan|kadar))?`
+)
+
 var (
 	campaign = regexp.MustCompile(`indirim|kampanya|firsat|gonder|mesaj|\bsms\b|e-?posta|\be?-?mail|` +
 		`musteri|kullanici|hatirlat|duyur|davet|sepet|satin al|alisveris|siparis`)
@@ -45,34 +56,60 @@ var (
 	// A city can have a suffix after an apostrophe, or one of these without it.
 	city = `\b(` + segment.Fold(strings.Join(segment.Cities, "|")) + `)(?:'[a-z]*|` +
 		`[dt][ae](?:n|ki(?:ler(?:[ei]|in)?)?)?|y?[aeiu]|n?[iu]n|l[iu](?:l[ae]r(?:[aei]|in)?)?)?(?: |$)`
-	cities    = regexp.MustCompile(city)
-	exclusion = regexp.MustCompile(city + `(?:(?:ve |ile |veya )?` + city + `)*(?:haric|disinda)[a-z]*`)
+	cities = regexp.MustCompile(city + `(?:(?:yasayan|oturan)[a-z]*)?`)
+	// Only a clause that starts with the cities: "X'teki müşteriler ve Y hariç"
+	// excludes more than Y.
+	exclusion = regexp.MustCompile(`(?:^|[.,:] |\bama )` + city + `(?:(?:, |ve |ile |veya )?` + city + `)*(?:haric|disinda)[a-z]*`)
 
-	period    = regexp.MustCompile(`\bson [^ ]+ (?:gun|hafta|ay|yil)(?:luk|lik|de|da|den|dan|dir|dur|u|un|in|i)?\b`)
-	days      = regexp.MustCompile(`^son (\d{1,3}) gun`)
-	cart      = regexp.MustCompile(`\bsepet`)
-	abandoned = regexp.MustCompile(`\bsepet[a-z]*(?:(?: [^ ]+){0,2} (?:terk|birak|unut)|(?: [^ ]+){0,4} alma(?:yan|mis|di|dan))`)
-	notAdded  = regexp.MustCompile(`\bekleme(?:yen|mis|di)`)
-	bought    = regexp.MustCompile(`\b(?:satin al|satin alma yap|alisveris yap|siparis ver)(?:an|en|mis|di)`)
-	notBought = regexp.MustCompile(`\b(?:satin al|satin alma yap|alisveris yap|siparis ver)m[ae](?:y[ae]n|mis|di|d[ae]n)`)
+	days      = regexp.MustCompile(`\bson (\d{1,3}) gun(?:de|dur|luk)?(?: icinde| icerisinde| boyunca)?(?: |$)`)
+	cart      = regexp.MustCompile(`\bsepet[a-z]*` + gap + `{0,5} (?:ekle|koy|at|ol|bulun)(?:y?[ae]n|y?[iu]p|mis|[dt]i)[a-z]*`)
+	notAdded  = regexp.MustCompile(`\bsepet[a-z]*` + gap + `{0,5} ekleme(?:yen|mis|di)[a-z]*`)
+	abandoned = regexp.MustCompile(`\bsepet[a-z]*(?:` + gap + `{0,3} (?:terk(?: e[dt])?|birak|unut|kalan|bekleyen)|` + gap + `{0,5} alma(?:yan|mis|di|dan))[a-z]*`)
+	bought    = regexp.MustCompile(`\b` + buy + `(?:an|en|mis|[dt]i)[a-z]*`)
+	notBought = regexp.MustCompile(`\b(?:hic |henuz )?` + buy + `m[ae](?:y[ae]n|mis|di|d[ae]n)[a-z]*`)
 
-	only  = regexp.MustCompile(`\b(?:sadece|yalniz|yalnizca) (?:bir )?(?:(sms)\b|e-?posta|e?-?mail)`)
-	sms   = regexp.MustCompile(`\bsms`)
-	email = regexp.MustCompile(`\be-?posta|\be?-?mail`)
+	// The words that these five may hold, or have in front, without saying more
+	// than the condition does. Any other one is shown: "sepetine 2 telefon ekleyen".
+	plain = regexp.MustCompile(`^(?:[.,:|]|ve|veya|ama|fakat|ancak|da|de|bir|sey|hic|henuz|icin|olup|bizden|` +
+		`(?:musteri|kullanici|urun|sepet|satin|al|alisveris|yap|siparis|ver|ekle|koy|at|ol|kal|bekle|bulun|terk|e[dt]|birak|unut)[a-z]*)$`)
 
-	percentage = regexp.MustCompile(`(?:%|\byuzde )(\d{1,3})('[a-z]{1,3} (?:varan|kadar))?(?:'[a-z]*)?(?: |$)`)
+	// Words that turn around what stands before them, and negated verbs.
+	negation = regexp.MustCompile(`^(?:(?:degil|haric|disinda|yerine|yok)[a-z]*|` +
+		`[a-z]{2,}m(?:[ae](?:(?:y[ae](?:n|c|lim)|mis|di)[a-z]*|sin|sinl[ae]r|z)|[iu]yor[a-z]*)|` +
+		`(?:gonder|yolla|ilet|at|yaz|duyur|kullan|bahset|ver)m[ae](?:y[iu]n(?:iz)?)?)$`)
+	readNegations = []*regexp.Regexp{exclusion, notAdded, abandoned, notBought}
+	// A comma after one of these continues a list.
+	listed = regexp.MustCompile(`^(?:` + city + `|[a-z]+[ae]n(?:l[ae]r[a-z]*)?$)`)
 
-	// What people ask for and no condition can express.
-	inexpressible = []*regexp.Regexp{
+	ordinal    = regexp.MustCompile(`^\d{1,2}\.$`)
+	percentage = regexp.MustCompile(`%\d|\byuzde \d`)
+	only       = regexp.MustCompile(`\b(?:sadece|yalniz|yalnizca) (?:bir )?(?:(sms)\b|e-?posta|e?-?mail)`)
+	sms        = regexp.MustCompile(`\bsms`)
+	email      = regexp.MustCompile(`\be-?posta|\be?-?mail`)
+
+	// The number of a discount stands right before "indirim", or after a colon.
+	discount = regexp.MustCompile(`(\ben (?:az|cok|fazla) )?(?:%|\byuzde )(\d{1,3})(?:'?l[iu]k)?` + until + ` indirim[a-z]*|` +
+		`\bindirim[a-z]*(?: [a-z]+)? : (?:%|yuzde )(\d{1,3})` + until + `(?: |$)`)
+
+	period = regexp.MustCompile(`\b(?:(?:son|bu|gecen|her|ilk|bir|uzun|yakin|daha|` + count + `) )*` +
+		`(?:dun|hic|henuz|bugun|yarin|gecen|once(?:den|ki)?|eskiden|(?:sure|zaman)d(?:[iu]r|a)|` +
+		`(?:gun|hafta|ay|yil|sene)(?:[dt][ae]n?|d[iu]r|l[iu]k|l[ae]r[a-z]*|ki)?|` +
+		`(?:ocak|subat|mart|nisan|mayis|haziran|temmuz|agustos|eylul|ekim|kasim|aralik)(?:'?[dt][ae]n?)?)` +
+		`(?: (?:icinde|icerisinde|boyunca|once|beri))?(?: |$)|(?:son )?` + count + ` (?:gun|saat)[a-z]*`)
+
+	// What is shown if nothing has read it.
+	unread = []*regexp.Regexp{
+		period,
+		regexp.MustCompile(`(?:\ben (?:az|cok|fazla) |\byuzde )?(?:\b|%)` + count + `(?: ` + word + `(?: (?:uzeri|ustu|alti|fazla|az)[a-z]*)?)?(?: |$)`),
+		regexp.MustCompile(`\b(?:birden|birkac|bir (?:kez|kere|defa))\b(?: ` + word + `)?`),
 		regexp.MustCompile(`\b(?:kadin|erkek|genc|ogrenci|emekli|evli|bekar)[a-z]*`),
-		regexp.MustCompile(`\d[^ ]* yas[a-z]*`),
-		regexp.MustCompile(`\ben (?:az|fazla|cok) \d[^ ]* [^ ]+`),
-		regexp.MustCompile(`(?:\d[^ ]* (?:[^ ]+ ){0,2})?\bharca(?:yan|mis|di|mayan|mamis)[a-z]*`),
-		regexp.MustCompile(`\b(?:kaydol|kayit ol|uye ol)(?:an|mus|mayan|mamis)[a-z]*|\byeni (?:uye|musteri)[a-z]*`),
-		regexp.MustCompile(`\b(?:ac|tikla|oku)(?:an|yan|mayan|mamis)[a-z]*`),
+		regexp.MustCompile(`\b(?:yeni|eski|sadik|vip) (?:uye|musteri|kullanici)[a-z]*`),
+		regexp.MustCompile(word + ` (?:ilce|semt|mahalle)[a-z]*(?: (?:yasayan|oturan)[a-z]*)?`),
+		regexp.MustCompile(word + `'[dt][ae](?:ki[a-z]*| (?:yasayan|oturan)[a-z]*)`), // a place that we don't have
+		regexp.MustCompile(`\b(?:(?:sepet|harca)[a-z]*(?: yap[a-z]*)?|` + buy + `[a-z]*)`),
+		// People who did something: "açanlara", "gelen müşterilere".
+		regexp.MustCompile(`(?:` + word + ` )?\b[a-z]{2,}[ae]n(?:l[ae]r[a-z]*| (?:musteri|kullanici|kisi|uye)[a-z]*)`),
 	}
-	// People in a place that isn't in our list.
-	place = regexp.MustCompile(`[^ ]+'[dt][ae](?:ki[a-z]*| (?:yasayan|oturan)[a-z]*)`)
 )
 
 func (*Mock) ProposeSegment(ctx context.Context, r SegmentRequest) ([]byte, error) {
@@ -86,12 +123,16 @@ func (*Mock) ProposeSegment(ctx context.Context, r SegmentRequest) ([]byte, erro
 		Channels    []channel.Channel `json:"channels"`
 	}{Conditions: []condition{}, Unsupported: []string{}, Channels: []channel.Channel{}}
 
-	if b := read(r.Brief); campaign.MatchString(b.folded) {
-		answer.IsCampaign = true
-		window, unread := b.window()
-		answer.Conditions = append(append(answer.Conditions, b.cities()...), b.activity(window)...)
-		answer.Unsupported = b.unsupported(unread)
+	b := read(r.Brief)
+	if answer.IsCampaign = campaign.MatchString(b.text()); answer.IsCampaign {
+		b.negations()
+		b.offer()
+		answer.Conditions = append(append(answer.Conditions, b.cities()...), b.activity()...)
+		for _, pattern := range unread {
+			b.take(pattern, true)
+		}
 		answer.Channels = b.channels()
+		answer.Unsupported = b.unsupported()
 	}
 	return json.Marshal(answer)
 }
@@ -124,7 +165,9 @@ func draft(r MessagesRequest) content.Draft {
 	if slices.ContainsFunc(r.Audience, func(line string) bool { return strings.Contains(line, "sepete ürün ekledi ve") }) {
 		subject, lead = "sepetin seni bekliyor", "Sepetindeki ürünler seni bekliyor."
 	}
-	if offer := read(r.Brief).offer(); offer != "" {
+	b := read(r.Brief)
+	b.negations()
+	if offer := b.offer(); offer != "" {
 		subject, closing = offer+" seni bekliyor", offer+" fırsatını kaçırma!"
 	}
 	var d content.Draft
@@ -140,47 +183,120 @@ func draft(r MessagesRequest) content.Draft {
 
 type condition map[string]any
 
-// words is a brief, as written and in the form the patterns match.
-type words struct {
+// brief is a brief while it is being read, word by word.
+type brief struct {
 	written []string
-	folded  string // the same words, with one space between them
+	words   []string // folded, or "|" once a word has been read
+	shown   []bool   // whether it goes into "unsupported"
 }
 
-func read(brief string) words {
-	var w words
-	var folded []string
-	for _, word := range strings.Fields(brief) {
-		word = strings.Trim(word, ".,:;!?…()[]\"“”'‘’")
-		plain := strings.ReplaceAll(segment.Fold(word), "’", "'")
-		// A city in a link says nothing about the audience.
-		if plain == "" || strings.Contains(word, "/") && strings.Contains(word, ".") {
+func read(text string) *brief {
+	b := &brief{}
+	add := func(written, folded string) {
+		b.written, b.words, b.shown = append(b.written, written), append(b.words, folded), append(b.shown, false)
+	}
+	text = strings.NewReplacer("(", " , ", ")", " , ", " - ", " , ", "–", " , ", "\n", " . ", "|", " ").Replace(text)
+	for _, written := range strings.Fields(text) {
+		// A city or a number in a link says nothing about the audience.
+		if strings.Contains(written, "/") && strings.Contains(strings.Trim(written, "."), ".") {
 			continue
 		}
-		w.written = append(w.written, word)
-		folded = append(folded, plain)
+		written = strings.Trim(written, "[]\"“”'‘’")
+		word := strings.TrimRight(written, ".,:;!?…\"”'’")
+		if ordinal.MatchString(written) {
+			word = written
+		}
+		if folded := strings.ReplaceAll(segment.Fold(word), "’", "'"); folded != "" {
+			add(word, folded)
+		}
+		switch mark := written[len(word):]; {
+		case strings.HasPrefix(mark, ","), strings.HasPrefix(mark, ":"):
+			add(mark[:1], mark[:1])
+		case mark != "":
+			add(".", ".")
+		}
 	}
-	w.folded = strings.Join(folded, " ")
-	return w
+	return b
 }
 
-// find returns the matches of a pattern as they are written in the brief.
-func (w words) find(pattern *regexp.Regexp) []string {
-	var found []string
-	for _, at := range pattern.FindAllStringIndex(w.folded, -1) {
-		first := strings.Count(w.folded[:at[0]], " ")
-		last := strings.Count(strings.TrimRight(w.folded[:at[1]], " "), " ")
-		found = append(found, strings.Join(w.written[first:last+1], " "))
+func (b *brief) text() string { return strings.Join(b.words, " ") }
+
+func (b *brief) has(pattern *regexp.Regexp) bool { return pattern.MatchString(b.text()) }
+
+// spans returns the first and the last word of each match.
+func (b *brief) spans(pattern *regexp.Regexp) (spans [][2]int) {
+	text := b.text()
+	for _, at := range pattern.FindAllStringIndex(text, -1) {
+		spans = append(spans, [2]int{strings.Count(text[:at[0]], " "), strings.Count(strings.TrimRight(text[:at[1]], " "), " ")})
 	}
-	return found
+	return spans
 }
 
-func (w words) cities() []condition {
-	excluded := exclusion.FindString(w.folded)
-	var list []condition
+// remove takes out the words from first to last, so that nothing else reads them.
+func (b *brief) remove(first, last int, show bool) {
+	for i := first; i <= last; i++ {
+		b.words[i], b.shown[i] = "|", b.shown[i] || show
+	}
+}
+
+// take takes out every match and returns their words.
+func (b *brief) take(pattern *regexp.Regexp, show bool) (text string) {
+	for _, span := range b.spans(pattern) {
+		text += strings.Join(b.words[span[0]:span[1]+1], " ") + " "
+		b.remove(span[0], span[1], show)
+	}
+	return text
+}
+
+// negations takes out the clause before each negation that no pattern reads.
+// Reading only a part of it could give the opposite of what the brief says.
+func (b *brief) negations() {
+	for i := range b.words {
+		if !negation.MatchString(b.words[i]) || slices.ContainsFunc(readNegations, func(pattern *regexp.Regexp) bool {
+			return slices.ContainsFunc(b.spans(pattern), func(span [2]int) bool { return span[1] == i })
+		}) {
+			continue
+		}
+		first := i
+		for first > 0 && !b.endsClause(first-1) {
+			first--
+		}
+		b.remove(first, i, true)
+	}
+}
+
+func (b *brief) endsClause(i int) bool {
+	if b.words[i] == "," {
+		return i == 0 || !listed.MatchString(b.words[i-1])
+	}
+	return slices.Contains([]string{".", ":", "ama", "fakat", "ancak"}, b.words[i])
+}
+
+// offer is the discount as the brief gives it, or empty if there is none or it
+// isn't clear which one.
+func (b *brief) offer() string {
+	for i, written := range b.written {
+		if word := segment.Fold(written); strings.HasPrefix(word, "indirimsiz") || strings.HasPrefix(word, "indirim") && b.shown[i] {
+			return ""
+		}
+	}
+	found := discount.FindAllStringSubmatch(b.text(), -1)
+	if len(found) != 1 || found[0][1] != "" || len(b.spans(percentage)) > 1 {
+		return ""
+	}
+	number, limit := found[0][2]+found[0][4], found[0][3]+found[0][5]
+	if n, _ := strconv.Atoi(number); n < 1 || n > 100 {
+		return ""
+	}
+	b.take(discount, false)
+	return "%" + number + limit + " indirim"
+}
+
+func (b *brief) cities() (list []condition) {
 	add := func(op, text string) {
 		var names []string
-		for _, match := range cities.FindAllStringSubmatch(text, -1) {
-			i := slices.IndexFunc(segment.Cities, func(c string) bool { return segment.Fold(c) == match[1] })
+		for _, found := range cities.FindAllStringSubmatch(text, -1) {
+			i := slices.IndexFunc(segment.Cities, func(c string) bool { return segment.Fold(c) == found[1] })
 			if !slices.Contains(names, segment.Cities[i]) {
 				names = append(names, segment.Cities[i])
 			}
@@ -189,79 +305,63 @@ func (w words) cities() []condition {
 			list = append(list, condition{"kind": "city", "op": op, "values": names})
 		}
 	}
-	add("in", strings.Replace(w.folded, excluded, "", 1))
-	add("not_in", excluded)
+	add("not_in", b.take(exclusion, false))
+	add("in", b.take(cities, false))
 	return list
 }
 
-// window returns the first day count that a rule can hold, and all other
-// periods that the brief mentions.
-func (w words) window() (window int, unread []string) {
-	for i, found := range period.FindAllString(w.folded, -1) {
-		if match := days.FindStringSubmatch(found); match != nil && window == 0 {
-			if n, _ := strconv.Atoi(match[1]); n >= 1 && n <= 365 {
-				window = n
-				continue
+// activity reads what people did in the first window that a rule can hold.
+func (b *brief) activity() (list []condition) {
+	// 30 days would be a guess if the brief names a period that we can't read.
+	window, unknown, first, last := defaultDays, b.has(period), 0, -1
+	for i, match := range days.FindAllStringSubmatch(b.text(), -1) {
+		if n, _ := strconv.Atoi(match[1]); unknown && n >= 1 && n <= 365 {
+			window, unknown, first, last = n, false, b.spans(days)[i][0], b.spans(days)[i][1]
+		}
+	}
+
+	var used []*regexp.Regexp
+	add := func(c condition, patterns ...*regexp.Regexp) {
+		c["within_days"] = window
+		list, used = append(list, c), append(used, patterns...)
+	}
+	if !b.has(notAdded) && (b.has(abandoned) || b.has(cart) && b.has(notBought)) {
+		add(condition{"kind": "abandoned_cart"}, abandoned, cart, notBought)
+	} else {
+		if b.has(notAdded) {
+			add(condition{"kind": "event", "event": "cart_add", "did": false}, notAdded)
+		} else if b.has(cart) {
+			add(condition{"kind": "event", "event": "cart_add", "did": true}, cart)
+		}
+		if b.has(notBought) {
+			add(condition{"kind": "event", "event": "purchase", "did": false}, notBought)
+		} else if b.has(bought) {
+			add(condition{"kind": "event", "event": "purchase", "did": true}, bought)
+		}
+	}
+	if len(list) > 0 {
+		b.remove(first, last, false)
+	}
+	for _, pattern := range used {
+		for _, at := range b.spans(pattern) {
+			// The word in front can narrow it down too: "sık alışveriş yapan".
+			front := max(at[0]-1, 0)
+			b.shown[front] = b.shown[front] || !plain.MatchString(b.words[front])
+			for i := at[0]; i <= at[1]; i++ {
+				b.remove(i, i, unknown || !plain.MatchString(b.words[i]))
 			}
 		}
-		unread = append(unread, w.find(period)[i])
 	}
-	if window == 0 {
-		window = defaultDays
-	}
-	return window, unread
-}
-
-func (w words) activity(window int) []condition {
-	event := func(name string, did bool) condition {
-		return condition{"kind": "event", "event": name, "did": did, "within_days": window}
-	}
-	has := func(pattern *regexp.Regexp) bool { return pattern.MatchString(w.folded) }
-	if !has(notAdded) && (has(abandoned) || has(cart) && has(notBought)) {
-		return []condition{{"kind": "abandoned_cart", "within_days": window}}
-	}
-	var list []condition
-	if has(cart) {
-		list = append(list, event("cart_add", !has(notAdded)))
-	}
-	if has(notBought) {
-		list = append(list, event("purchase", false))
-	} else if has(bought) {
-		list = append(list, event("purchase", true))
+	if unknown {
+		return nil
 	}
 	return list
-}
-
-func (w words) unsupported(periods []string) []string {
-	parts := []string{}
-	add := func(part string) {
-		if runes := []rune(part); len(runes) > MaxUnsupportedLength {
-			part = string(runes[:MaxUnsupportedLength])
-		}
-		if len(parts) < MaxUnsupported && !slices.Contains(parts, part) {
-			parts = append(parts, part)
-		}
-	}
-	for _, part := range periods {
-		add(part)
-	}
-	for _, pattern := range inexpressible {
-		for _, part := range w.find(pattern) {
-			add(part)
-		}
-	}
-	for _, part := range w.find(place) {
-		if !cities.MatchString(read(part).folded) {
-			add(part)
-		}
-	}
-	return parts
 }
 
 // channels returns the ones the brief names, or all if it names none.
-func (w words) channels() []channel.Channel {
-	named := [2]bool{sms.MatchString(w.folded), email.MatchString(w.folded)}
-	if match := only.FindStringSubmatch(w.folded); match != nil {
+func (b *brief) channels() []channel.Channel {
+	named := [2]bool{b.has(sms), b.has(email)}
+	if match := only.FindStringSubmatch(b.text()); match != nil {
 		named = [2]bool{match[1] != "", match[1] == ""}
 	}
 	switch named {
@@ -273,16 +373,24 @@ func (w words) channels() []channel.Channel {
 	return channel.All
 }
 
-// offer is the discount as the brief gives it, or empty if there is none or it
-// isn't clear which one.
-func (w words) offer() string {
-	found := percentage.FindAllStringSubmatch(w.folded, -1)
-	if len(found) != 1 || !strings.Contains(w.folded, "indirim") {
-		return ""
+// unsupported returns the shown words as they are written, neighbours together.
+func (b *brief) unsupported() []string {
+	parts := []string{}
+	for i := 0; i < len(b.shown); i++ {
+		first := i
+		for i < len(b.shown) && b.shown[i] {
+			i++
+		}
+		part := strings.Trim(strings.NewReplacer(" ,", ",", " :", ":", " .", ".").Replace(strings.Join(b.written[first:i], " ")), " .,:")
+		if runes := []rune(part); len(runes) > MaxUnsupportedLength {
+			part = string(runes[:MaxUnsupportedLength-1]) + "…"
+		}
+		if part != "" && !slices.Contains(parts, part) {
+			parts = append(parts, part)
+		}
 	}
-	number, limit := found[0][1], found[0][2]
-	if n, _ := strconv.Atoi(number); n < 1 || n > 100 || limit == "" && strings.Contains(w.folded, " varan ") {
-		return ""
+	if more := len(parts) - MaxUnsupported + 1; more > 1 {
+		parts = append(parts[:MaxUnsupported-1], fmt.Sprintf("ve %d kısım daha", more))
 	}
-	return "%" + number + limit + " indirim"
+	return parts
 }

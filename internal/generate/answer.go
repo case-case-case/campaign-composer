@@ -8,7 +8,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"campaigncomposer/internal/audience"
 	"campaigncomposer/internal/channel"
 	"campaigncomposer/internal/content"
 	"campaigncomposer/internal/llm"
@@ -62,7 +61,7 @@ func readSegment(out []byte) (segmentAnswer, []string, error) {
 	parts, errs := stringList(object, "unsupported")
 	problems = append(problems, errs...)
 	for _, part := range parts {
-		if part = content.Normalize(part); part == "" {
+		if part = content.Normalize(part); content.IsBlank(part) {
 			continue
 		}
 		if n := utf8.RuneCountInString(part); n > llm.MaxUnsupportedLength {
@@ -161,22 +160,17 @@ func stringList(object strictjson.Object, name string) (list, problems []string)
 	return list, nil
 }
 
-// check validates a draft for the people it would reach, and returns what the
-// model has to correct.
+// check validates a draft as the review will, and returns what the model has to
+// correct.
 func (j *job) check(ctx context.Context, d content.Draft) ([]string, error) {
 	c := j.campaign
-	longest := map[string]content.Values{}
-	for name, text := range map[string]string{
-		"sms_body": d.SMSBody, "email_subject": d.EmailSubject, "email_body": d.EmailBody,
-	} {
-		var err error
-		longest[name], err = audience.Longest(ctx, j.Campaigns.Pool, *c.Rule, j.Campaigns.Now(), channelOf[name], text)
-		if err != nil {
-			return nil, err
-		}
+	c.Draft = d
+	found, err := j.Campaigns.TextProblems(ctx, c)
+	if err != nil {
+		return nil, err
 	}
 	var problems []string
-	for _, p := range content.Validate(d, c.Channels, longest) {
+	for _, p := range found {
 		if problem := explain(p); !slices.Contains(problems, problem) {
 			problems = append(problems, problem)
 		}
