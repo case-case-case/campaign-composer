@@ -46,7 +46,8 @@ func (e *BusyError) Error() string {
 }
 
 // Reserve takes n slots in a row, one for each message. It returns a
-// *BusyError if the first one would be more than MaxWait away.
+// *BusyError if the first one would be more than MaxWait away. MaxWait limits
+// where the batch starts, not how long it is, which is n times Gap.
 func (l *Limiter) Reserve(ctx context.Context, ch channel.Channel, n int) ([]Slot, error) {
 	if n < 1 {
 		return nil, fmt.Errorf("reserve slots: asked for %d, need at least 1", n)

@@ -82,7 +82,8 @@ func pause(t *testing.T, l *Limiter, ch channel.Channel, d time.Duration, reason
 }
 
 // whileLocked changes the SMS row in an open transaction, starts run, and
-// commits once run has been waiting for the row lock for at least delay.
+// commits once run has been waiting for the row lock for at least delay. With
+// an empty change it only locks the row, and rolls back.
 func whileLocked(t *testing.T, pool *pgxpool.Pool, change string, delay time.Duration, run func()) {
 	t.Helper()
 	tx, err := pool.Begin(ctx)
@@ -90,7 +91,11 @@ func whileLocked(t *testing.T, pool *pgxpool.Pool, change string, delay time.Dur
 		t.Fatalf("begin: %v", err)
 	}
 	defer tx.Rollback(ctx)
-	if _, err := tx.Exec(ctx, `UPDATE send_slots SET `+change+` WHERE channel = 'sms'`); err != nil {
+	lock, release := `UPDATE send_slots SET `+change+` WHERE channel = 'sms'`, tx.Commit
+	if change == "" {
+		lock, release = `SELECT FROM send_slots WHERE channel = 'sms' FOR UPDATE`, tx.Rollback
+	}
+	if _, err := tx.Exec(ctx, lock); err != nil {
 		t.Fatalf("lock the row: %v", err)
 	}
 
@@ -112,8 +117,8 @@ func whileLocked(t *testing.T, pool *pgxpool.Pool, change string, delay time.Dur
 		}
 	}
 	time.Sleep(delay)
-	if err := tx.Commit(ctx); err != nil {
-		t.Fatalf("commit: %v", err)
+	if err := release(ctx); err != nil {
+		t.Fatalf("release the row: %v", err)
 	}
 	<-done
 }
@@ -150,6 +155,40 @@ func TestSlotsAreSpaced(t *testing.T) {
 
 	if moved := read(t, pool, channel.SMS).next.Sub(start); moved != 400*12*time.Millisecond {
 		t.Errorf("400 slots moved next_slot_at by %s, want 4.8s", moved)
+	}
+}
+
+func TestCallersNeverShareASlot(t *testing.T) {
+	pool := testdb.New(t)
+	began := time.Now()
+	moveNextSlot(t, pool, channel.SMS, time.Hour)
+	// A start includes the time its reply took. With a minute between slots it
+	// still rounds to the minute of its own slot.
+	l := New(pool)
+	l.Gap, l.MaxWait = time.Minute, 24*time.Hour
+
+	var mu sync.Mutex
+	starts := map[time.Duration]bool{}
+	var callers sync.WaitGroup
+	for range 8 {
+		callers.Go(func() {
+			for range 10 {
+				slots, err := l.Reserve(ctx, channel.SMS, 5)
+				if err != nil {
+					t.Errorf("Reserve: %v", err)
+				}
+				mu.Lock()
+				for _, s := range slots {
+					starts[s.start.Sub(began).Round(time.Minute)] = true
+				}
+				mu.Unlock()
+			}
+		})
+	}
+	callers.Wait()
+
+	if len(starts) != 400 {
+		t.Errorf("400 slots start at only %d different times", len(starts))
 	}
 }
 
@@ -232,24 +271,31 @@ func TestSlotExpires(t *testing.T) {
 }
 
 func TestSlowReplyUsesUpTheSlot(t *testing.T) {
-	pool := testdb.New(t)
-	l := New(pool)
-	var slots []Slot
-	var err error
-	whileLocked(t, pool, `next_slot_at = clock_timestamp() + interval '1 second'`, 200*time.Millisecond, func() {
-		slots, err = l.Reserve(ctx, channel.SMS, 1)
-	})
-	if err != nil {
-		t.Fatalf("Reserve: %v", err)
-	}
-	start := read(t, pool, channel.SMS).next.Add(-l.Gap)
+	for name, change := range map[string]string{
+		"the other transaction moves the next slot": `next_slot_at = clock_timestamp() + interval '1 second'`,
+		"the other transaction only holds the lock": "",
+	} {
+		t.Run(name, func(t *testing.T) {
+			pool := testdb.New(t)
+			l := New(pool)
+			var slots []Slot
+			var err error
+			whileLocked(t, pool, change, 200*time.Millisecond, func() {
+				slots, err = l.Reserve(ctx, channel.SMS, 1)
+			})
+			if err != nil {
+				t.Fatalf("Reserve: %v", err)
+			}
+			start := read(t, pool, channel.SMS).next.Add(-l.Gap)
 
-	wait(t, slots[0])
-	if early := start.Sub(dbNow(t, pool)); early > 0 {
-		t.Errorf("started %s early after a slow reply", early)
-	}
-	if !slots[0].Expired() {
-		t.Error("still valid, although the reply took longer than the grace")
+			wait(t, slots[0])
+			if early := start.Sub(dbNow(t, pool)); early > 0 {
+				t.Errorf("started %s early after a slow reply", early)
+			}
+			if !slots[0].Expired() {
+				t.Error("still valid, although the reply took longer than the grace")
+			}
+		})
 	}
 }
 
