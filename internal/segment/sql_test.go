@@ -76,6 +76,30 @@ func TestUnknownNamesMatchNobody(t *testing.T) {
 	}
 }
 
+func TestUnknownNameOutweighsGoodCondition(t *testing.T) {
+	pool := testdb.New(t)
+	_, err := pool.Exec(context.Background(), `INSERT INTO users (email, phone, city, signed_up_at)
+		VALUES ('a@example.test', 'phone-a', 'İzmir', $1)`, sqlNow.Add(-time.Hour))
+	if err != nil {
+		t.Fatalf("add user: %v", err)
+	}
+	good := segment.SignedUp{Op: "within", Days: 7}
+	for _, tt := range []struct {
+		conditions []segment.Condition
+		want       int
+	}{
+		{[]segment.Condition{good}, 1},
+		{[]segment.Condition{segment.City{Op: "eq", Values: []string{"İzmir"}}, good}, 0},
+	} {
+		where, args := segment.Rule{Conditions: tt.conditions}.Where(sqlNow, 1)
+		var n int
+		err := pool.QueryRow(context.Background(), "SELECT count(*) FROM users u WHERE "+where, args...).Scan(&n)
+		if err != nil || n != tt.want {
+			t.Errorf("%s matched %d users, %v, want %d", where, n, err, tt.want)
+		}
+	}
+}
+
 func TestTextNeverReachesSQL(t *testing.T) {
 	pool := testdb.New(t)
 	const hostile = "x'; DROP TABLE users;--"

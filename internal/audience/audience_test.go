@@ -4,6 +4,7 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -186,7 +187,6 @@ func TestCitiesAndCombinedConditions(t *testing.T) {
 		{"in", rule(in), []string{"istanbul buyer", "istanbul", "izmir"}},
 		{"not in", rule(segment.City{Op: "not_in", Values: in.Values}), []string{"ankara buyer"}},
 		{"both conditions", rule(in, bought), []string{"istanbul buyer"}},
-		{"unknown op with a good condition", rule(segment.City{Op: "eq", Values: in.Values}, bought), nil},
 	})
 }
 
@@ -247,6 +247,36 @@ func TestPeopleRejectsUnknownChannel(t *testing.T) {
 	people, err := audience.People(context.Background(), nil, rule(), now, "push")
 	if err == nil || people != nil {
 		t.Errorf("People = %v, %v, want an error", people, err)
+	}
+}
+
+func TestInvalidRulesAreRefused(t *testing.T) {
+	ctx := context.Background()
+	for name, condition := range map[string]segment.Condition{
+		"not in no city":           segment.City{Op: "not_in", Values: []string{}},
+		"did not, negative window": segment.Event{Event: "purchase", Did: false, WithinDays: -1},
+		"at least 0 purchases":     segment.PurchaseCount{Op: "gte", Value: 0, WithinDays: 30},
+		"days overflow a Duration": segment.SignedUp{Op: "before", Days: 200_000},
+		"unknown op":               segment.City{Op: "eq", Values: []string{"İzmir"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Without a database, a query would panic.
+			invalid := rule(condition)
+			refused := func(function string, nothing bool, err error) {
+				t.Helper()
+				if !nothing || err == nil || !strings.Contains(err.Error(), invalid.Validate().Error()) {
+					t.Errorf("%s: error %v, want the validation error and no result", function, err)
+				}
+			}
+			counts, err := audience.Count(ctx, nil, invalid, now)
+			refused("Count", counts == audience.Counts{}, err)
+			people, err := audience.People(ctx, nil, invalid, now, channel.SMS)
+			refused("People", people == nil, err)
+			samples, err := audience.Samples(ctx, nil, invalid, now, 3)
+			refused("Samples", samples == nil, err)
+			ids, err := audience.IDs(ctx, nil, invalid, now)
+			refused("IDs", ids == nil, err)
+		})
 	}
 }
 

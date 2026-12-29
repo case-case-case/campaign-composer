@@ -30,9 +30,12 @@ type Person struct {
 
 // Count counts in one query, so that the numbers come from the same moment.
 func Count(ctx context.Context, q db.Querier, rule segment.Rule, now time.Time) (Counts, error) {
-	where, args := rule.Where(now, 3)
+	where, args, err := condition(rule, now, 3)
+	if err != nil {
+		return Counts{}, fmt.Errorf("count audience: %w", err)
+	}
 	var c Counts
-	err := q.QueryRow(ctx, `SELECT count(*),
+	err = q.QueryRow(ctx, `SELECT count(*),
 		count(*) FILTER (WHERE `+consented("$1")+`),
 		count(*) FILTER (WHERE `+consented("$2")+`)
 		FROM users u WHERE `+where,
@@ -55,7 +58,10 @@ func People(ctx context.Context, q db.Querier, rule segment.Rule, now time.Time,
 	default:
 		return nil, fmt.Errorf("select people: unknown channel %q", ch)
 	}
-	where, args := rule.Where(now, 2)
+	where, args, err := condition(rule, now, 2)
+	if err != nil {
+		return nil, fmt.Errorf("select people: %w", err)
+	}
 	return people(ctx, q, `SELECT u.id, u.first_name, u.city, `+recipient+`
 		FROM users u WHERE `+consented("$1")+` AND `+where+`
 		ORDER BY u.id`, append([]any{ch}, args...))
@@ -65,7 +71,10 @@ func People(ctx context.Context, q db.Querier, rule segment.Rule, now time.Time,
 // channel, ordered by user ID. Recipient is left empty: a preview needs names
 // and cities only.
 func Samples(ctx context.Context, q db.Querier, rule segment.Rule, now time.Time, n int) ([]Person, error) {
-	where, args := rule.Where(now, 2)
+	where, args, err := condition(rule, now, 2)
+	if err != nil {
+		return nil, fmt.Errorf("select people: %w", err)
+	}
 	return people(ctx, q, `SELECT u.id, u.first_name, u.city, ''
 		FROM users u WHERE EXISTS (SELECT FROM consents c WHERE c.user_id = u.id AND c.granted)
 		AND `+where+`
@@ -75,7 +84,10 @@ func Samples(ctx context.Context, q db.Querier, rule segment.Rule, now time.Time
 // IDs returns every matching user, with or without consent. It is for evals,
 // not for sending.
 func IDs(ctx context.Context, q db.Querier, rule segment.Rule, now time.Time) (map[int64]bool, error) {
-	where, args := rule.Where(now, 1)
+	where, args, err := condition(rule, now, 1)
+	if err != nil {
+		return nil, fmt.Errorf("select user IDs: %w", err)
+	}
 	rows, err := q.Query(ctx, `SELECT u.id FROM users u WHERE `+where, args...)
 	if err != nil {
 		return nil, fmt.Errorf("select user IDs: %w", err)
@@ -89,6 +101,16 @@ func IDs(ctx context.Context, q db.Querier, rule segment.Rule, now time.Time) (m
 		ids[id] = true
 	}
 	return ids, nil
+}
+
+// condition is the only way this package turns a rule into SQL, so that a rule
+// which fails validation never selects anyone, however it was built.
+func condition(rule segment.Rule, now time.Time, firstArg int) (string, []any, error) {
+	if err := rule.Validate(); err != nil {
+		return "", nil, err
+	}
+	where, args := rule.Where(now, firstArg)
+	return where, args, nil
 }
 
 // consented is true when the user has agreed to the channel. No row means no.
