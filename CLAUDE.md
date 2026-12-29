@@ -17,6 +17,7 @@
 - `internal/audience`: counts and selects the people a rule reaches, and finds who makes a text longest
 - `internal/content`: message rules (variables, length limits, SMS parts, links the brief does not have)
 - `internal/ratelimit`: send slots and pauses for each channel, shared by all workers through `send_slots`
+- `internal/provider`: client for the SMS and email service: one request for each `Send`, its outcome and `Retry-After`
 - `internal/testdb`: a separate database for each test
 - `migrations/`: goose SQL files, embedded in the binaries
 - `web/embed.go`: embeds `web/dist`
