@@ -13,6 +13,7 @@ func TestHealth(t *testing.T) {
 	open := testdb.New(t)
 	closed := testdb.New(t)
 	closed.Close()
+	unmigrated := testdb.NewEmpty(t)
 
 	tests := []struct {
 		name string
@@ -23,6 +24,7 @@ func TestHealth(t *testing.T) {
 		{"process is up", httpapi.Deps{Pool: open}, "/healthz", http.StatusOK},
 		{"process is up without a database", httpapi.Deps{Pool: closed}, "/healthz", http.StatusOK},
 		{"ready with a migrated database", httpapi.Deps{Pool: open}, "/readyz", http.StatusOK},
+		{"not ready with a reachable database that isn't migrated", httpapi.Deps{Pool: unmigrated}, "/readyz", http.StatusServiceUnavailable},
 		{"not ready without a database", httpapi.Deps{Pool: closed}, "/readyz", http.StatusServiceUnavailable},
 	}
 	for _, tt := range tests {

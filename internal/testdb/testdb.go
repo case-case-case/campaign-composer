@@ -19,6 +19,16 @@ import (
 // and drops it when the test ends.
 func New(t *testing.T) *pgxpool.Pool {
 	t.Helper()
+	pool := NewEmpty(t)
+	if err := db.Migrate(context.Background(), pool.Config().ConnString()); err != nil {
+		t.Fatalf("migrate test database: %v", err)
+	}
+	return pool
+}
+
+// NewEmpty is New without the migrations.
+func NewEmpty(t *testing.T) *pgxpool.Pool {
+	t.Helper()
 	ctx := context.Background()
 
 	// A missing database fails the test: a skip would look like a pass.
@@ -48,9 +58,6 @@ func New(t *testing.T) *pgxpool.Pool {
 	})
 
 	u.Path = "/" + name
-	if err := db.Migrate(ctx, u.String()); err != nil {
-		t.Fatalf("migrate test database: %v", err)
-	}
 	pool, err := db.Open(ctx, u.String())
 	if err != nil {
 		t.Fatalf("open test database: %v", err)
