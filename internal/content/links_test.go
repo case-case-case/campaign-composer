@@ -13,6 +13,81 @@ func foreign(brief, text string) []string {
 	return content.ForeignURLs(brief, content.Draft{SMSBody: text}, smsOnly)
 }
 
+// A symbol, an emoji or an invisible character doesn't hide a link.
+func TestURLNextToSymbols(t *testing.T) {
+	for _, tt := range []struct{ text, want string }{
+		{"evil.com🎉", "evil.com"},
+		{"evil.com👉 tıkla", "evil.com"},
+		{"evil.com❤️", "evil.com"},
+		{"evil.com✅", "evil.com"},
+		{"evil.com®", "evil.com"},
+		{"evil.com™", "evil.com"},
+		{"evil.com℠", "evil.com"},
+		{"evil.com²", "evil.com²"},
+		{"bit.ly🎉", "bit.ly"},
+		{"🎁evil.com🎁", "evil.com"},
+		{"evil.com\u200b", "evil.com"},
+		{"evil.com\ufeff", "evil.com"},
+		{"evil.com\u200e", "evil.com"},
+		{"evil.com\u00ad", "evil.com"},
+		{"evil.com\u200bhemen 🎉", ""},
+		{"evil.com{{city}}", "evil.com{{city}}"},
+		{"www\u200b.evil.ninja", "www\u200b.evil.ninja"},
+		{"ht\u200btps://evil.fr", "ht\u200btps://evil.fr"},
+		{"evil.com🎉tıkla", "evil.com🎉tıkla"},
+		{"ⓔⓥⓘⓛ.com", "ⓔⓥⓘⓛ.com"},
+	} {
+		var want []string
+		if tt.want != "" {
+			want = []string{tt.want}
+		}
+		if got := foreign("", tt.text); !slices.Equal(got, want) {
+			t.Errorf("%q: got %q, want %q", tt.text, got, want)
+		}
+	}
+	if got := foreign("evil.com", "evil.com🎉 evil\u200b.com®"); got != nil {
+		t.Errorf("the brief's own address: got %q", got)
+	}
+}
+
+func TestURLEndings(t *testing.T) {
+	for _, text := range []string{
+		"evil.nl", "evil.it", "evil.es", "evil.cloud", "goo.gl", "is.gd", "evil.ninja", "evil.de", "evil.biz",
+		"evil.ck", "evil.рф", "evil.РФ", "evil.भारत", "evil.xn--p1ai",
+		// Turkish words count with a path, a port, a query, a scheme or "www.".
+		"evil.az/x", "evil.ne:8080", "evil.ve?x=1", "https://evil.su", "www.evil.ki", "evil.com.Ne",
+		"evil.ninja:8080/x", "evil.ninja?x=1", "10.0.0.1?x=1",
+		"Adres.10.0.0.1:8080", "Adres.10.0.0.1/x", "evil.{{city}}/x", "evil.no", "evil.com{{city}}-x",
+	} {
+		if got := foreign("", text); !slices.Equal(got, []string{text}) {
+			t.Errorf("%q: got %q, want it as a link", text, got)
+		}
+	}
+	if got, want := foreign("", "evil.рф'de"), []string{"evil.рф"}; !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// A customer's stored name must not put a link into a message.
+func TestRenderNameWithLink(t *testing.T) {
+	for _, name := range []string{"evil.com/x", "evil.com", "https://evil.fr", "Ali www.evil.fr", "evil。com", "evil．com", "10.0.0.1:80"} {
+		if got := content.Render("{{first_name}}", content.Values{FirstName: name}); got != "Değerli Müşterimiz" {
+			t.Errorf("%q is rendered as %q", name, got)
+		}
+	}
+	for _, name := range []string{"M.Ali", "Ayşe Nur.", "Ali: Can", "Mehmet.Can"} {
+		if got := content.Render("{{first_name}}", content.Values{FirstName: name}); got != name {
+			t.Errorf("%q is rendered as %q", name, got)
+		}
+	}
+	// The message describes the text that was measured.
+	d := content.Draft{SMSBody: strings.Repeat("a", 150) + "{{first_name}}"}
+	got := content.Validate(d, smsOnly, map[string]content.Values{"sms_body": {FirstName: "evil.com"}})
+	if len(got) != 1 || strings.Contains(got[0].Message, "evil") || got[0].Length != 168 {
+		t.Errorf("got %+v, want the fallback name", got)
+	}
+}
+
 // Links that the text around them, or the way they are written, could hide.
 func TestHiddenURLs(t *testing.T) {
 	tests := []struct {
@@ -74,6 +149,10 @@ func TestOrdinaryText(t *testing.T) {
 		"24.00", "24.00'a kadar", "%30'a varan", "vb.", "vb./vs.", "Dr.Ali", "1.500,50 TL/adet",
 		"10.30-18.00", "7/24", "Sürüm 10.0.0.1", "Saat: 9.30:da", "https:// ve www. yazmayın",
 		"Merhaba {{first_name}}.Bugün {{city}}'de indirim!",
+		"24.00/kişi", "199.90TL/ay", "1.299TL/ay", "2.5kg/ay", "01.01.2027/31.01.2027", "9.30/10.30", "No.5/3",
+		"Cad.No.12/A", "Sürüm 10.0.0.1: yeni", "Sürüm 10.0.0.1:yeni", "Merhaba.Ne zaman", "Merhaba.Ne?Evet", "Cad.No.12",
+		"Gel.Al", "Bak.At", "Az.Az", "Gör.Et", "Bu.İl", "Şu.Ki", "Ben.Kim", "Ne.Su", "Sen.Ve", "O.Ye",
+		"evil.{{city}}", "📧ali@ornek.com🎉", "2.5µg.",
 	} {
 		if got := foreign("", text); got != nil {
 			t.Errorf("%q: got %q, want no links", text, got)
@@ -85,17 +164,28 @@ func TestOrdinaryText(t *testing.T) {
 func TestURLAnywhere(t *testing.T) {
 	const text = `Merhaba {{first_name}}, %30'a varan “indirim” (24.00'a kadar) vb. 7/24.`
 	links := []string{"https://evil.fr", "www.evil.fr", "evil.com", "evil.com/a", "evil.click", "10.0.0.1/x"}
+	// What directly follows the link. Some need no space before the next word.
+	suffixes := []string{"", "🎉", "®", "™", "\u200b", ",", "!", "'a"}
 	for _, link := range links {
 		for i := range text + " " {
-			for _, before := range []string{"", " "} {
-				full := text[:i] + before + link + " " + text[i:]
-				got := foreign("", full)
-				// Digits glued to an IP address make it another name.
-				if strings.HasPrefix(link, "10.") && before == "" && i > 0 {
-					continue
-				}
-				if !slices.ContainsFunc(got, func(u string) bool { return strings.Contains(u, link) }) {
-					t.Fatalf("%q: got %q, want %q in it", full, got, link)
+			// Digits glued to an IP address make it another name.
+			befores := []string{"", " "}
+			if strings.HasPrefix(link, "10.") && i > 0 {
+				befores = []string{" "}
+			}
+			for _, before := range befores {
+				for _, suffix := range suffixes {
+					afters := []string{" "}
+					if suffix == "🎉" || suffix == "®" || suffix == "™" {
+						afters = []string{" ", ""}
+					}
+					for _, after := range afters {
+						full := text[:i] + before + link + suffix + after + text[i:]
+						got := foreign("", full)
+						if !slices.ContainsFunc(got, func(u string) bool { return strings.Contains(u, link) }) {
+							t.Fatalf("%q: got %q, want %q in it", full, got, link)
+						}
+					}
 				}
 			}
 		}
@@ -103,7 +193,7 @@ func TestURLAnywhere(t *testing.T) {
 }
 
 func TestLongInput(t *testing.T) {
-	for _, piece := range []string{"a.b%", "a.", "https://", "x.com)", ")", "'@", "{{", "{{a}}.", "a@b.", "。", "é", "a "} {
+	for _, piece := range []string{"a.b%", "a.", "https://", "x.com)", ")", "'@", "{{", "{{a}}.", "a@b.", "。", "é", "a ", "a.b?", "a.ne:", "1.", "a.com🎉", "\u200b", "a.com{{a}}", "a。", "™"} {
 		text := strings.Repeat(piece, 100_000/len([]rune(piece)))
 		start := time.Now()
 		foreign(text, text)

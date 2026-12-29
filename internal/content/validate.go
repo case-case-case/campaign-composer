@@ -119,14 +119,18 @@ func (f field) check(v Values) []Problem {
 // visible reports whether r shows on a screen.
 func visible(r rune) bool {
 	// U+2800 is the empty Braille pattern.
-	return !unicode.IsSpace(r) && !unicode.IsControl(r) && r != '\u2800' &&
-		!unicode.In(r, unicode.Cf, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector)
+	return !unicode.IsSpace(r) && !unicode.IsControl(r) && r != '\u2800' && !invisible(r)
+}
+
+// invisible reports whether r takes no place on a screen.
+func invisible(r rune) bool {
+	return unicode.In(r, unicode.Cf, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector)
 }
 
 // tooLong names the case that is too long, so that the marketer can see why a
 // short template breaks the limit.
 func tooLong(text string, v Values, length, limit int) string {
-	subject, unnamed, value := "adı", "Adı", v.FirstName
+	subject, unnamed, value := "adı", "Adı", firstName(v)
 	switch {
 	case !HasVariables(text):
 		return fmt.Sprintf("%d karakter, en fazla %d olabilir.", length, limit)

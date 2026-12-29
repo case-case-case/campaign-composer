@@ -44,11 +44,22 @@ func Normalize(s string) string {
 // Render returns exactly what is sent to a person. It replaces in a single
 // pass, so a value that looks like a variable stays as it is.
 func Render(text string, v Values) string {
-	name := clean(v.FirstName)
+	name := firstName(v)
 	if name == "" {
 		name = fallbackName
 	}
 	return strings.NewReplacer(firstNameVar, name, cityVar, clean(v.City)).Replace(text)
+}
+
+// firstName is the name that goes into a message. A stored name that holds a
+// link counts as none: nobody would be asked to confirm that link.
+func firstName(v Values) string {
+	name := clean(v.FirstName)
+	// Only a name with a dot or a colon can hold one, look-alikes included.
+	if strings.ContainsAny(norm.NFKC.String(name), ".:。") && len(links(name)) > 0 {
+		return ""
+	}
+	return name
 }
 
 // HasVariables reports whether the text differs from person to person.

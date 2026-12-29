@@ -8,6 +8,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"golang.org/x/net/publicsuffix"
 	"golang.org/x/text/unicode/norm"
 
 	"campaigncomposer/internal/channel"
@@ -24,17 +25,13 @@ const (
 	sentence = ".,;:!?…"
 )
 
-// linkTLDs are the endings that make phones turn a bare domain into a link.
-// None is left out for being a Turkish word: "de" and "site" are, but a missing
-// space before them is rare enough.
-var linkTLDs = map[string]bool{
-	"ai": true, "app": true, "bet": true, "biz": true, "casino": true, "cc": true, "click": true,
-	"club": true, "co": true, "com": true, "de": true, "dev": true, "eu": true, "fr": true,
-	"fun": true, "gg": true, "in": true, "info": true, "io": true, "ist": true, "istanbul": true,
-	"link": true, "live": true, "ly": true, "me": true, "net": true, "online": true, "org": true,
-	"page": true, "ru": true, "shop": true, "site": true, "space": true, "store": true,
-	"top": true, "tr": true, "tv": true, "uk": true, "us": true, "vip": true, "website": true,
-	"win": true, "xyz": true,
+// turkishWords are country endings that are also common Turkish words, which a
+// missing space turns into a "domain": "Merhaba.Ne zaman". A bare name with one
+// of them is ordinary text; with a path, a port, a query, a scheme or "www." it
+// is a link.
+var turkishWords = map[string]bool{
+	"al": true, "at": true, "az": true, "et": true, "il": true, "ki": true,
+	"kim": true, "ne": true, "su": true, "ve": true, "ye": true,
 }
 
 var (
@@ -99,8 +96,8 @@ func links(text string) []link {
 }
 
 // fold returns the copy of run that is searched and compared, with look-alikes
-// such as full-width letters and ideographic dots made plain. Byte i of the copy
-// comes from run[from[i]:to[i]].
+// such as full-width letters and ideographic dots made plain, and without the
+// characters that don't show. Byte i of the copy comes from run[from[i]:to[i]].
 func fold(run string) (compared string, from, to []int) {
 	var b strings.Builder
 	for start := 0; start < len(run); {
@@ -108,7 +105,22 @@ func fold(run string) (compared string, from, to []int) {
 		if n <= 0 {
 			n = len(run) - start
 		}
-		part := strings.ReplaceAll(norm.NFKC.String(run[start:start+n]), "。", ".")
+		original := run[start : start+n]
+		part := norm.NFKC.String(original)
+		// "™" would become the letters "TM" and join the name before it.
+		if r, _ := utf8.DecodeRuneInString(original); unicode.Is(unicode.No, r) ||
+			unicode.IsSymbol(r) && utf8.RuneCountInString(part) > 1 {
+			part = original
+		}
+		part = strings.Map(func(r rune) rune {
+			switch {
+			case invisible(r):
+				return -1
+			case r == '。':
+				return '.'
+			}
+			return r
+		}, part)
 		b.WriteString(part)
 		for range len(part) {
 			from, to = append(from, start), append(to, start+n)
@@ -126,7 +138,10 @@ func findLink(piece string) (start, end int, ok bool) {
 		start, prefix = m[0], m[1]-m[0]
 	}
 	// An email address by itself is not a link.
-	if !emailAddress.MatchString(trimEnd(strings.TrimLeft(piece, quotes+"([{"))) {
+	address := strings.TrimLeftFunc(piece, func(r rune) bool {
+		return strings.ContainsRune(quotes+"([{", r) || decoration(r)
+	})
+	if !emailAddress.MatchString(trimEnd(address)) {
 		if i := findDomain(piece[:start]); i >= 0 {
 			start, prefix = i, 0
 		}
@@ -140,7 +155,13 @@ func findLink(piece string) (start, end int, ok bool) {
 	return start, start + len(link), len(link) > prefix
 }
 
-// trimEnd drops the punctuation of the sentence around a link. A closing
+// decoration reports whether r is an emoji or a sign such as "®", which isn't
+// part of the address it touches.
+func decoration(r rune) bool {
+	return unicode.In(r, unicode.So, unicode.Sk)
+}
+
+// trimEnd drops the punctuation and emojis around the end of a link. A closing
 // bracket stays if the link opened it.
 func trimEnd(s string) string {
 	unopened := map[rune]int{
@@ -153,7 +174,7 @@ func trimEnd(s string) string {
 			unopened[r]--
 			return true
 		}
-		return strings.ContainsRune(sentence+quotes, r)
+		return strings.ContainsRune(sentence+quotes, r) || decoration(r)
 	})
 }
 
@@ -206,12 +227,11 @@ func labelEnd(s string, i int) int {
 	return i
 }
 
-// nameEnd returns where the characters that can be in a domain label end. They
-// include emoji, and invisible characters, which don't break a name apart.
+// nameEnd returns where the characters of a domain label end: at the first one
+// that isn't a letter, mark, digit, "-" or "_".
 func nameEnd(s string, i int) int {
 	if n := strings.IndexFunc(s[i:], func(r rune) bool {
-		return !unicode.IsLetter(r) && !unicode.IsMark(r) && !unicode.IsNumber(r) &&
-			r != '-' && r != '_' && !unicode.In(r, unicode.So, unicode.Cf)
+		return !unicode.IsLetter(r) && !unicode.IsMark(r) && !unicode.IsDigit(r) && r != '-' && r != '_'
 	}); n >= 0 {
 		return i + n
 	}
@@ -221,19 +241,66 @@ func nameEnd(s string, i int) int {
 // isDomain tells a domain from ordinary text such as "24.00" or "Dr.Ali". rest
 // is what follows the name.
 func isDomain(labels []string, rest string) bool {
-	if strings.HasPrefix(rest, "/") || strings.HasPrefix(rest, ":") && isIPv4(labels) {
+	path := strings.HasPrefix(rest, "/")
+	port := len(rest) > 1 && rest[0] == ':' && isDigit(rest[1:])
+	// A query has a "=", which a question followed by a missing space has not.
+	query := strings.HasPrefix(rest, "?") && strings.HasPrefix(rest[nameEnd(rest, 1):], "=")
+	more := path || port || query
+	// The last four labels, because a word can be glued to the address.
+	if more && len(labels) >= 4 && isIPv4(labels[len(labels)-4:]) {
 		return true
 	}
-	return slices.ContainsFunc(labels[1:], func(label string) bool {
-		label = strings.ToLower(label)
-		if strings.HasPrefix(label, "xn--") {
+	// "24.00/kişi" and "2.5kg/ay" are prices: no ending starts with a digit.
+	if path && !isDigit(labels[len(labels)-1]) {
+		return true
+	}
+	// Every label after the first can be the ending: "evil.com.Hemen".
+	for i := 1; i < len(labels); i++ {
+		switch ending := endingOf(labels[i]); {
+		case !isEnding(ending):
+		case turkishWords[ending] && !(more && i == len(labels)-1):
+		// "No.12" is a house number, not a site in Norway.
+		case ending == "no" && i+1 < len(labels) && isDigit(labels[i+1]):
+		default:
 			return true
 		}
-		if i := strings.IndexAny(label, "-_"); i >= 0 {
-			label = label[:i]
-		}
-		return linkTLDs[label]
-	})
+	}
+	return false
+}
+
+// endingOf is the part of a label that can be an ending. A variable or a suffix
+// after "-" or "_" may be glued to it. A label that is only a variable leaves
+// nothing: "evil.{{city}}" is not found, because what it would become depends on
+// the city, and "Merhaba.{{first_name}}" is a missing space.
+func endingOf(label string) string {
+	label = strings.ToLower(variable.ReplaceAllString(label, ""))
+	if i := strings.IndexAny(label, "-_"); i >= 0 && !strings.HasPrefix(label, "xn--") {
+		label = label[:i]
+	}
+	return label
+}
+
+// isEnding reports whether a domain name can end in s.
+func isEnding(s string) bool {
+	if s == "" || isDigit(s) {
+		return false
+	}
+	// The list has these in their "xn--" form only, so any ending written in
+	// another alphabet counts.
+	if strings.HasPrefix(s, "xn--") || strings.ContainsFunc(s, func(r rune) bool {
+		return unicode.IsLetter(r) && !unicode.Is(unicode.Latin, r)
+	}) {
+		return true
+	}
+	// "a." in front, because some countries only have names below a second level.
+	_, listed := publicsuffix.PublicSuffix("a." + s)
+	return listed
+}
+
+// isDigit reports whether s starts with a digit.
+func isDigit(s string) bool {
+	r, _ := utf8.DecodeRuneInString(s)
+	return unicode.IsDigit(r)
 }
 
 func isIPv4(labels []string) bool {

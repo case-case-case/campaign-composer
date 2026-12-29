@@ -77,3 +77,17 @@ func TestLongestFallback(t *testing.T) {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
 }
+
+// A name that holds a link is sent as the fallback, so its own length doesn't
+// count.
+func TestLongestNameWithLink(t *testing.T) {
+	sms := map[channel.Channel]bool{channel.SMS: true}
+	d := newDatabase(t,
+		user{name: "evil.com/a-very-long-path-here", city: "Van", consents: sms},
+		user{name: "Abdurrahman Abdurrahman", city: "Ağrı", consents: sms},
+	)
+	got := longest(t, d, rule(), channel.SMS, "{{first_name}}")
+	if want := (content.Values{FirstName: "Abdurrahman Abdurrahman", City: "Ağrı"}); got != want {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
