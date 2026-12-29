@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"campaigncomposer/internal/logging"
 	"campaigncomposer/internal/mockprovider"
 )
 
@@ -22,6 +23,7 @@ const (
 )
 
 func main() {
+	logging.Setup(os.Stderr)
 	if err := run(); err != nil {
 		slog.Error("mock provider stopped", "error", err)
 		os.Exit(1)
@@ -41,6 +43,7 @@ func run() error {
 		Handler:           mockprovider.New(config),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
+		ErrorLog:          logging.Server(),
 	}
 
 	serveErr := make(chan error, 1)

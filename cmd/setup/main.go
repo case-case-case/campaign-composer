@@ -8,10 +8,12 @@ import (
 	"time"
 
 	"campaigncomposer/internal/db"
+	"campaigncomposer/internal/logging"
 	"campaigncomposer/internal/seed"
 )
 
 func main() {
+	logging.Setup(os.Stderr)
 	if err := run(context.Background(), os.Getenv("DATABASE_URL")); err != nil {
 		slog.Error("setup failed", "error", err)
 		os.Exit(1)

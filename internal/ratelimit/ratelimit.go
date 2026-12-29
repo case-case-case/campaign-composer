@@ -64,7 +64,11 @@ func (l *Limiter) Reserve(ctx context.Context, ch channel.Channel, n int) ([]Slo
 		ch, n, l.Gap, l.MaxWait).Scan(&wait)
 	answered := time.Now()
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, l.refusal(ctx, ch)
+		wait, err := l.BusyFor(ctx, ch)
+		if err != nil {
+			return nil, fmt.Errorf("reserve slots: %w", err)
+		}
+		return nil, &BusyError{Wait: wait}
 	}
 	if err != nil {
 		return nil, fmt.Errorf("reserve slots: %w", err)
@@ -81,19 +85,19 @@ func (l *Limiter) Reserve(ctx context.Context, ch channel.Channel, n int) ([]Slo
 	return slots, nil
 }
 
-// refusal finds out why Reserve got no slots. The channel may have become free
-// since then, so the time is cut off at zero.
-func (l *Limiter) refusal(ctx context.Context, ch channel.Channel) error {
+// BusyFor returns how long the channel is still paused or fully reserved, and
+// zero if it is free. It takes no slots.
+func (l *Limiter) BusyFor(ctx context.Context, ch channel.Channel) (time.Duration, error) {
 	var wait time.Duration
 	err := l.Pool.QueryRow(ctx, `SELECT GREATEST(GREATEST(next_slot_at, paused_until) - clock_timestamp(), interval '0')
 		FROM send_slots WHERE channel = $1`, ch).Scan(&wait)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return fmt.Errorf("reserve slots: unknown channel %q", ch)
+		return 0, fmt.Errorf("unknown channel %q", ch)
 	}
 	if err != nil {
-		return fmt.Errorf("reserve slots: read how long the channel is busy: %w", err)
+		return 0, fmt.Errorf("read how long the channel is busy: %w", err)
 	}
-	return &BusyError{Wait: wait}
+	return wait, nil
 }
 
 // Pause stops new slots on a channel for d from now. A pause that already lasts

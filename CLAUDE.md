@@ -9,7 +9,7 @@
 
 ## Layout
 
-- `cmd/api`: HTTP server; `cmd/setup`: runs the migrations, seeds an empty database and exits; `cmd/mockprovider`: fake SMS and email service on :8081
+- `cmd/api`: HTTP server; `cmd/setup`: runs the migrations, seeds an empty database and exits; `cmd/mockprovider`: fake SMS and email service on :8081; `cmd/worker`: sends on both channels, two copies in Compose
 - `internal/db`: pool, migrations, the `Querier` interface
 - `internal/httpapi`: routes; `internal/channel`: channel names
 - `internal/mockprovider`: the fake service: idempotency keys, limit, faults and its request log, all in memory
@@ -24,6 +24,8 @@
 - `internal/ratelimit`: send slots and pauses for each channel, shared by all workers through `send_slots`
 - `internal/provider`: client for the SMS and email service: one request for each `Send`, its outcome and `Retry-After`
 - `internal/queue`: leases messages to workers, checks each attempt and decides the final states
+- `internal/worker`: the sending loop of one channel: claim, slot, last check, request, result; retries, pauses and shutdown
+- `internal/logging`: sets up `log/slog` for every program and discards Go's standard log, which could print a provider's answer
 - `internal/testdb`: a separate database for each test, and campaigns with messages to send
 - `migrations/`: goose SQL files, embedded in the binaries
 - `web/embed.go`: embeds `web/dist`

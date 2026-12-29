@@ -1,6 +1,6 @@
 # Smart Campaign Composer
 
-A marketer will write a campaign request in Turkish, review the audience and SMS and email text that Claude proposes, and approve it for sending. So far there are the database schema, the Compose stack, health checks, seed data, the audience rules, the message rules, campaign drafts and their approval, the rate limiter, the send queue, a mock SMS and email provider, and the step that turns a request into a draft, with Claude or a mock model.
+A marketer will write a campaign request in Turkish, review the audience and SMS and email text that Claude proposes, and approve it for sending. So far there are the database schema, the Compose stack, health checks, seed data, the audience rules, the message rules, campaign drafts and their approval, sending by two workers through a shared rate limit, a mock SMS and email provider, and the step that turns a request into a draft, with Claude or a mock model.
 
 ## Setup
 
@@ -49,9 +49,23 @@ Its text is always the same few sentences, and it never adds a link, a code, a d
 
 ## Mock provider
 
-The `mock-provider` service stands in for an external SMS and email service, and nothing in the app calls it yet. It takes `POST /v1/sms/messages` and `POST /v1/email/messages` with an `Idempotency-Key` header, accepts each key once, and allows 100 requests per second on each channel. By default it is also sometimes slow, fails, asks the sender to wait or drops the connection; `.env.example` lists the settings. `GET /v1/log` shows requests and deliveries, and `PUT /control/faults` scripts the next answers of a channel, for example `{"channel":"sms","faults":["drop","429:2"]}`.
+The `mock-provider` service stands in for an external SMS and email service. The workers send to it. It takes `POST /v1/sms/messages` and `POST /v1/email/messages` with an `Idempotency-Key` header, accepts each key once, and allows 100 requests per second on each channel. By default it is also sometimes slow, fails, asks the sender to wait or drops the connection; `.env.example` lists the settings. `GET /v1/log` shows requests and deliveries, and `PUT /control/faults` scripts the next answers of a channel, for example `{"channel":"sms","faults":["drop","429:2"]}`.
 
 It publishes no port, so call it from inside the Compose network. It keeps everything in memory: a restart forgets the accepted keys, and the duplicate protection with them.
+
+## Sending
+
+Two `worker` containers send the messages of approved campaigns. So far nothing in the app can approve one, so they find nothing to do. What they promise, each with its test in `internal/worker`:
+
+- **At most 100 requests per second on each channel**, for all workers together, as long as the times that requests take to arrive differ by less than 150 ms. The real speed is about 83 (`TestRateLimitAcrossWorkers`).
+- **No message is delivered twice**, also when connections drop or a worker crashes (`TestNoDuplicatesUnderFaults`, `TestCrashRecovery`). For a request whose answer got lost, this depends on the provider honouring the `Idempotency-Key`.
+- **A 429 pauses the channel for all workers** (`TestThrottlePausesChannel`), and a provider that can't be reached uses up no attempts (`TestOutageUsesNoAttempts`).
+- **Nobody who has withdrawn consent gets another request** (`TestConsentWithdrawn`). Consent is checked in the database just before each one, so a withdrawal in the milliseconds after that check comes too late.
+- **A stopped worker finishes what it has started** and gives back the rest (`TestShutdown`). The messages of a crashed worker wait for up to 60 seconds.
+
+A message ends as `sent`, `failed`, `skipped` (consent withdrawn) or `unknown`. `unknown` means that we gave up and the provider may have accepted it. `sent` means that the provider accepted it, not that it reached the person.
+
+The workers log message IDs, outcomes and reason codes: `docker compose logs worker`.
 
 ## Tests
 
@@ -64,7 +78,7 @@ make test-go PKG=./internal/db RUN=TestMigrateTwiceIsSafe
 
 ## Layout
 
-The api is a Go program backed by one PostgreSQL database. A one-off `setup` container runs the migrations and seeds an empty database before the api starts. The full design is in `docs/superpowers/specs/`, and the reasons for the main choices are in `DECISIONS.md`.
+The api and the workers are Go programs backed by one PostgreSQL database. A one-off `setup` container runs the migrations and seeds an empty database before they start. The full design is in `docs/superpowers/specs/`, and the reasons for the main choices are in `DECISIONS.md`.
 
 ## Known limitations
 
@@ -74,5 +88,4 @@ Not built yet:
 
 - generating from the app (`internal/generate` turns a request into an audience and text, with Claude or the mock model, but nothing calls it yet)
 - the HTTP API for campaigns (`internal/campaign` has drafts, review and approval, but nothing calls it yet)
-- sending: the workers (the queue and the rate limiter exist, but nothing sends with them yet)
 - web interface

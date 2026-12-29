@@ -76,5 +76,25 @@ services:
       timeout: 3s
       retries: 30
 
+  worker:
+    <<: *app
+    pull_policy: never
+    command: ["/app/worker"]
+    environment:
+      # 20 connections for each worker. Waiting for a free one makes send slots
+      # expire, and Postgres allows 100 for all containers together.
+      DATABASE_URL: postgres://app:app@postgres:5432/app?sslmode=disable&pool_max_conns=20
+      PROVIDER_URL: http://mock-provider:8081
+    deploy:
+      replicas: 2
+    # A worker finishes the requests that it has started, in at most 10 seconds.
+    stop_grace_period: 15s
+    restart: unless-stopped
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+      mock-provider:
+        condition: service_healthy
+
 volumes:
   pgdata:

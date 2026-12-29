@@ -32,6 +32,23 @@ const (
 	NotSent                      // there was no connection, so nothing left us
 )
 
+func (o Outcome) String() string {
+	switch o {
+	case Accepted:
+		return "accepted"
+	case Throttled:
+		return "throttled"
+	case Refused:
+		return "refused"
+	case Uncertain:
+		return "uncertain"
+	case NotSent:
+		return "not_sent"
+	default:
+		return "invalid"
+	}
+}
+
 // Reasons besides "http_<status>". Result.Reason is stored, logged and shown, so
 // it never holds text from the provider or from an error.
 const (
@@ -96,7 +113,11 @@ func New(baseURL string, timeout time.Duration) *Client {
 		// No Proxy, on purpose: the environment must not decide where messages
 		// go, and a proxy that can't be reached wouldn't look like NotSent.
 		transport: &http.Transport{
-			DialContext:            dialer.DialContext,
+			DialContext: dialer.DialContext,
+			// The transport goes on with a handshake after its request has timed
+			// out. One that is never answered would keep a connection and two
+			// goroutines for ever.
+			TLSHandshakeTimeout:    timeout,
 			Protocols:              &protocols,
 			MaxIdleConnsPerHost:    idlePerHost,
 			IdleConnTimeout:        idleTimeout,

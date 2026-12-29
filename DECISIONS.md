@@ -72,7 +72,7 @@
 
 ## 8. Spaced send slots that expire, not a token bucket
 
-**Decision:** each channel has one row with the time of its next free slot, and `internal/ratelimit` takes one slot per message with a single `UPDATE`. Slots are 12 ms apart, and a slot expires 50 ms after its time. Time in which nobody sends isn't saved up. Nothing uses the slots yet: the worker isn't built, and it will have to check the expiry just before each request.
+**Decision:** each channel has one row with the time of its next free slot, and `internal/ratelimit` takes one slot per message with a single `UPDATE`. Slots are 12 ms apart, and a slot expires 50 ms after its time. Time in which nobody sends isn't saved up. The worker checks the expiry just before each request, and takes a new slot if it is too late.
 
 **Alternatives:** a token bucket; 10 ms between slots; slots that don't expire.
 
@@ -80,7 +80,7 @@
 
 101 requests have 100 gaps between them. At 12 ms that is 1,200 ms. If the first request is 50 ms late and the last is on time, they are still 1,150 ms apart, which leaves 150 ms for differences in how long requests take to arrive. At 10 ms the gaps are exactly 1,000 ms, so any lateness at all puts 101 requests inside one second.
 
-**Cost:** about 83 messages per second on each channel instead of 100. If travel times differ by more than 150 ms, the provider can still refuse a request. The slots follow the database server's clock, so if that clock is set forward, new slots can overlap with ones already handed out for a few seconds. The same can happen after one worker's machine was suspended on its own, because Go's clock may stop during sleep and old slots then still look valid. If the database takes 50 ms or longer to answer, every slot of the batch has expired before it can be used, although `Reserve` reports success. That is the safe side: too little is sent, not too much.
+**Cost:** about 83 messages per second on each channel instead of 100. If travel times differ by more than 150 ms, the provider can still refuse a request. The slots follow the database server's clock, so if that clock is set forward, new slots can overlap with ones already handed out for a few seconds. The same can happen after one worker's machine was suspended on its own, because Go's clock may stop during sleep and old slots then still look valid. If the database takes 50 ms or longer to answer, every slot of the batch has expired before it can be used, although `Reserve` reports success. That is the safe side: too little is sent, not too much. The worker logs how many slots expired, so that a stalled channel can be seen.
 
 ## 9. Approval is one transaction
 
@@ -116,7 +116,7 @@ The data can change after the review. Someone with a longer name may have joined
 
 ## 12. Messages are leased, and end as `unknown` when we can't tell
 
-**Decision:** the rows of the `messages` table are the queue. A worker will claim messages for 60 seconds at a time and get a new token for each one. Recording a result needs that token. The last check before a request also counts the attempt and renews the lease. A message that we give up on ends as `unknown` if any of its attempts may have been accepted, and only otherwise as `failed` or `skipped`. One piece of SQL in `internal/queue` decides that. The worker isn't built yet, so nothing is sent.
+**Decision:** the rows of the `messages` table are the queue. A worker claims messages for 60 seconds at a time and gets a new token for each one. Recording a result needs that token. The last check before a request also counts the attempt and renews the lease. A message that we give up on ends as `unknown` if any of its attempts may have been accepted, and only otherwise as `failed` or `skipped`. One piece of SQL in `internal/queue` decides that.
 
 **Alternatives:** keep a transaction open while sending; claim a message for good; end as `failed` whenever the last attempt failed.
 
@@ -177,3 +177,39 @@ The errors for the second attempt are built from the field, the code and the num
 **Why:** the mock's text looks real, so a marketer could approve it without knowing that Claude never saw the request. An answer that was cut off or refused can still be readable JSON, and only the stop reason tells. The SDK would take a base URL, headers and other credentials from the environment, and could send briefs somewhere else without anyone noticing. A proxy in `HTTPS_PROXY` still works, as in any Go program.
 
 **Cost:** if Claude is down, nothing can be generated with a key until it is back. An error holds only the HTTP status and the type, such as `authentication_error`, because the full error can quote the brief; finding a cause can need the Claude Console. The SDK brings 18 more modules with it.
+
+## 18. Failed attempts wait longer each time, and an outage uses up none
+
+**Decision:** a message gets at most 8 attempts. What happens after one depends on what the provider said:
+
+- **429:** the whole channel pauses for the time in `Retry-After`. The message waits for that time or for the backoff, whichever is longer. Without a usable header, both wait for the backoff.
+- **Any other 4xx:** final, no retry.
+- **5xx, timeout or lost connection:** only this message waits for the backoff.
+- **No connection could be made:** the attempt is taken back, and the channel pauses for 5 seconds.
+
+The backoff is 1 second after the first attempt and doubles up to 60 seconds. A random part adds up to half of that.
+
+**Alternatives:** count failed connections as attempts; let only the refused message wait after a 429; keep the pause in the memory of each worker.
+
+**Why:** the provider limits a channel, not a message, so a 429 concerns every worker. The pause is a row in the database, and the last check before each request looks at it. A failed connection proves that nothing was sent, so an outage only delays messages, however long it lasts. The random part keeps messages that failed together from coming back together.
+
+**Cost:** requests that had passed the last check when the pause began still arrive. A provider that accepts connections and then only times out or answers with a 5xx does use up attempts: after about three minutes (calculated from the waits, not measured) its messages end as `unknown`, and somebody has to look into them.
+
+## 19. A lost answer is retried with the same key
+
+**Decision:** every attempt carries the message ID as `Idempotency-Key`. If a request may have been accepted but we have no clear answer, the worker sends it again with the same key.
+
+**Alternatives:** stop after an unclear attempt and end the message as `unknown`; retry without a key.
+
+**Why:** a dropped connection or a timeout usually passes quickly. A provider that honours the key answers the second request with the first result and doesn't deliver again, so the message ends as `sent` instead of unclear.
+
+**What depends on the provider honouring the key:** without that, a person could get the same message twice
+
+- when the provider accepted a message, but the answer was a 5xx, came too late or got lost
+- when a worker crashed after the request and before it recorded the result
+- when a result couldn't be recorded because the database was away for the rest of the lease
+- when a worker froze between the last check and the request for longer than its lease
+
+Our mock honours the key until it is restarted. For a provider that doesn't, the worker would have to end a message as `unknown` after the first unclear attempt, because a missing marketing message is better than a repeated one. That isn't built.
+
+**Cost:** we rely on a promise that we can't check from our side. Two things don't depend on it: an approval creates each message once, and a message belongs to one worker at a time.

@@ -364,6 +364,28 @@ func TestBusyWaitIsNeverNegative(t *testing.T) {
 	}
 }
 
+func TestBusyFor(t *testing.T) {
+	pool := testdb.New(t)
+	l := New(pool)
+	moveNextSlot(t, pool, channel.SMS, -time.Minute)
+	if wait, err := l.BusyFor(ctx, channel.SMS); wait != 0 || err != nil {
+		t.Errorf("a free channel is busy for %s, error %v", wait, err)
+	}
+
+	before := read(t, pool, channel.SMS)
+	pause(t, l, channel.SMS, time.Hour, ReasonThrottled)
+	wait, err := l.BusyFor(ctx, channel.SMS)
+	if err != nil || wait > time.Hour || wait < 59*time.Minute {
+		t.Errorf("a channel paused for an hour is busy for %s, error %v", wait, err)
+	}
+	if after := read(t, pool, channel.SMS); after.next != before.next {
+		t.Error("looking took a slot")
+	}
+	if _, err := l.BusyFor(ctx, "fax"); err == nil {
+		t.Error("an unknown channel gave no error")
+	}
+}
+
 func TestPauseStopsAWaitingReserve(t *testing.T) {
 	pool := testdb.New(t)
 	before := read(t, pool, channel.SMS)

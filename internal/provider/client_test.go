@@ -328,6 +328,49 @@ func TestConnectTimesOutBeforeTheRequest(t *testing.T) {
 	}
 }
 
+// Only a failed connection attempt is NotSent, so a handshake that is never
+// answered is uncertain. It must not stay open for ever.
+func TestStalledHandshakeIsClosed(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	closed := make(chan error, 1)
+	go func() {
+		conn, err := l.Accept()
+		if err != nil {
+			closed <- err
+			return
+		}
+		defer conn.Close()
+		_ = conn.SetReadDeadline(time.Now().Add(generous))
+		_, err = io.Copy(io.Discard, conn) // no error if the client closes
+		closed <- err
+	}()
+
+	got := provider.New("https://"+l.Addr().String(), 300*time.Millisecond).Send(context.Background(), sms)
+	if want := (provider.Result{Outcome: provider.Uncertain, Reason: "timeout"}); got != want {
+		t.Errorf("Send = %+v, want %+v", got, want)
+	}
+	if err := <-closed; err != nil {
+		t.Errorf("the connection was still open: %v", err)
+	}
+}
+
+func TestOutcomeNames(t *testing.T) {
+	names := map[string]bool{}
+	for o := provider.Accepted; o <= provider.NotSent; o++ {
+		names[o.String()] = true
+	}
+	if len(names) != 5 || names["invalid"] {
+		t.Errorf("names = %v, want 5 different ones", names)
+	}
+	if got := provider.Outcome(0).String(); got != "invalid" {
+		t.Errorf("the zero value is called %q", got)
+	}
+}
+
 func TestConnectTimeoutIsAtMostTwoSeconds(t *testing.T) {
 	for timeout, want := range map[time.Duration]time.Duration{
 		time.Minute: 2 * time.Second,

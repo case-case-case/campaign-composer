@@ -14,6 +14,7 @@ import (
 
 	"campaigncomposer/internal/db"
 	"campaigncomposer/internal/httpapi"
+	"campaigncomposer/internal/logging"
 )
 
 const (
@@ -22,6 +23,7 @@ const (
 )
 
 func main() {
+	logging.Setup(os.Stderr)
 	if err := run(); err != nil {
 		slog.Error("api stopped", "error", err)
 		os.Exit(1)
@@ -42,6 +44,7 @@ func run() error {
 		Addr:              address,
 		Handler:           httpapi.New(httpapi.Deps{Pool: pool}),
 		ReadHeaderTimeout: 5 * time.Second,
+		ErrorLog:          logging.Server(),
 	}
 
 	serveErr := make(chan error, 1)
