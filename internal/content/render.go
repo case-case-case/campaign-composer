@@ -19,7 +19,9 @@ const (
 
 // Draft is the text of a campaign's messages.
 type Draft struct {
-	SMSBody, EmailSubject, EmailBody string
+	SMSBody      string `json:"sms_body"`
+	EmailSubject string `json:"email_subject"`
+	EmailBody    string `json:"email_body"`
 }
 
 // Values is what the variables stand for, for one person.

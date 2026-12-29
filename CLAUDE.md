@@ -16,6 +16,7 @@
 - `internal/segment`: the city list and segment rules (strict parsing, validation, Turkish descriptions, the SQL for a rule)
 - `internal/audience`: counts and selects the people a rule reaches, and finds who makes a text longest
 - `internal/content`: message rules (variables, length limits, SMS parts, links the brief does not have)
+- `internal/campaign`: drafts and edits by revision, the review of a draft (problems, confirmations, samples), and the approval that creates the messages
 - `internal/ratelimit`: send slots and pauses for each channel, shared by all workers through `send_slots`
 - `internal/provider`: client for the SMS and email service: one request for each `Send`, its outcome and `Retry-After`
 - `internal/testdb`: a separate database for each test

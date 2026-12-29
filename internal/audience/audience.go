@@ -19,7 +19,9 @@ import (
 // Counts says how many people a rule matches, and how many of them may be sent
 // to on each channel.
 type Counts struct {
-	Matching, SMS, Email int
+	Matching int `json:"matching"`
+	SMS      int `json:"sms"`
+	Email    int `json:"email"`
 }
 
 // Person is one matching user.
@@ -80,7 +82,16 @@ func Longest(ctx context.Context, q db.Querier, rule segment.Rule, now time.Time
 	if err != nil {
 		return content.Values{}, fmt.Errorf("find longest text: %w", err)
 	}
+	return LongestIn(list, text), nil
+}
+
+// LongestIn is Longest for people who are already loaded. The approval needs
+// it, because a second query could find other people than the ones it sends to.
+func LongestIn(list []Person, text string) content.Values {
 	var longest content.Values
+	if !content.HasVariables(text) {
+		return longest
+	}
 	most := -1
 	for _, p := range list {
 		v := content.Values{FirstName: p.FirstName, City: p.City}
@@ -88,7 +99,7 @@ func Longest(ctx context.Context, q db.Querier, rule segment.Rule, now time.Time
 			longest, most = v, n
 		}
 	}
-	return longest, nil
+	return longest
 }
 
 // Samples returns up to n matching users who have consent for at least one

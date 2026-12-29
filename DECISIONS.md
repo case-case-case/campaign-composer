@@ -36,7 +36,7 @@
 
 **Alternatives:** nested and/or groups.
 
-**Why:** Claude's structured output doesn't support recursive schemas, and a flat list is easier to show and edit. "At least 0" comparisons are rejected, because they match everyone but would not get the confirmation that the design requires for a rule that targets everyone. Other rules can still reach everyone or nearly everyone, such as one that names every city or one with a very high "at most" limit, so approval will have to compare the audience with the total number of users. That isn't built yet.
+**Why:** Claude's structured output doesn't support recursive schemas, and a flat list is easier to show and edit. "At least 0" comparisons are rejected, because they look like a condition and match everyone. Other rules can still reach everyone or nearly everyone, such as one that names every city or one with a very high "at most" limit, so approval also compares the audience with the number of all users (entry 11).
 
 **Cost:** "or" across different kinds of condition isn't supported. "Or" between cities works, because one condition takes several.
 
@@ -62,13 +62,13 @@
 
 ## 7. Length is checked on the longest real person, not on the template
 
-**Decision:** `audience.Longest` renders a text for each person who may be sent to on the channel, and keeps the values that make it longest. The limit is checked on that rendered text. Nothing calls this check yet: editing and approval aren't built.
+**Decision:** `internal/audience` renders a text for each person who may be sent to on the channel, and keeps the values that make it longest. The limit is checked on that rendered text, in the review of a draft and again in the approval.
 
 **Alternatives:** count the template; add the longest name and the longest city in the data to it.
 
 **Why:** a variable and its value differ in length. `{{city}}` is 8 characters, so a 159-character template that uses it once is 161 for someone in Diyarbakır, and each further use of a long value adds more. The longest name and the longest city may belong to different people, so adding them can reject a text that fits everyone. A real case can also be named in the error, so the marketer sees why.
 
-**Cost:** each text with a variable loads the whole audience and renders it once. The error message holds a customer's first name, or city, so it must stay out of logs and out of anything sent to Claude; the length and the limit are separate fields for that.
+**Cost:** each review and each approval loads the whole audience, and renders every text that has a variable once per person. The error message holds a customer's first name, or city, so it must stay out of logs and out of anything sent to Claude; the length and the limit are separate fields for that.
 
 ## 8. Spaced send slots that expire, not a token bucket
 
@@ -81,3 +81,35 @@
 101 requests have 100 gaps between them. At 12 ms that is 1,200 ms. If the first request is 50 ms late and the last is on time, they are still 1,150 ms apart, which leaves 150 ms for differences in how long requests take to arrive. At 10 ms the gaps are exactly 1,000 ms, so any lateness at all puts 101 requests inside one second.
 
 **Cost:** about 83 messages per second on each channel instead of 100. If travel times differ by more than 150 ms, the provider can still refuse a request. The slots follow the database server's clock, so if that clock is set forward, new slots can overlap with ones already handed out for a few seconds. The same can happen after one worker's machine was suspended on its own, because Go's clock may stop during sleep and old slots then still look valid. If the database takes 50 ms or longer to answer, every slot of the batch has expired before it can be used, although `Reserve` reports success. That is the safe side: too little is sent, not too much.
+
+## 9. Approval is one transaction
+
+**Decision:** `campaign.Approve` locks the campaign row and decides everything after that, in one transaction: it checks the revision, the audience, the text and the confirmations again, creates one message per person and channel, and marks the campaign approved. It reads the people of each channel once, and uses that same list to check the text and to create the messages. The HTTP API isn't built yet, so nothing calls it.
+
+**Alternatives:** trust the review that the marketer saw; mark the campaign approved and let a background job create the messages; let only the unique constraint on `messages` stop a second approval.
+
+**Why:** a second click waits for the lock, finds the campaign approved at the same revision, and gets the numbers of the messages that exist. An edit at the same moment either comes first, and the approval is refused because its revision is old, or comes second and is refused itself. If any step fails, no message is left behind.
+
+The data can change after the review. Someone with a longer name may have joined, so the text is checked again. Asking the database a second time for the longest person could give an answer about other people than the ones who get the message.
+
+**Cost:** the request takes as long as creating every message. For all 5,000 seeded users, both channels and a long email that was 0.8 seconds on the development machine. The numbers can differ a little from the review.
+
+## 10. Messages are frozen when the campaign is approved
+
+**Decision:** each message row stores the finished subject and text, and the phone number or email address. A later change to the user doesn't reach it, and every write to an approved campaign is refused.
+
+**Alternatives:** store only the user, and fill in the text when sending.
+
+**Why:** this is the text that was checked and approved. A retry has to send exactly the same request, because a provider that recognises the idempotency key can refuse a different one; our mock does.
+
+**Cost:** the text is stored once per person. Someone who corrects their name or address after the approval still gets the old one. Consent is not frozen, so sending has to check it again before each attempt.
+
+## 11. "Reaches many people" is decided by counting
+
+**Decision:** approval needs an extra confirmation when the rule has no conditions, or when it matches at least half of all users.
+
+**Alternatives:** ask only when the rule is empty; look for conditions that can't exclude anyone.
+
+**Why:** a rule that names every city, or asks for "at most" a very high amount, has conditions and still reaches everyone. Counting people catches every such rule, including kinds of condition that are added later.
+
+**Cost:** half is a judgement, not a measurement; it is one constant, `everyoneShare`. The count includes people who accept no channel, so the question can name more people than will get a message.
