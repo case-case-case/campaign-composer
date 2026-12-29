@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"campaigncomposer/internal/channel"
 )
@@ -57,38 +58,49 @@ type Request struct {
 }
 
 const (
-	maxAnswer      = 64 << 10
+	maxAnswer      = 64 << 10 // for the headers and for the body
+	maxProviderID  = 200      // characters
 	maxDialTimeout = 2 * time.Second
 	// idlePerHost is how many requests can run at once and all reuse a
 	// connection afterwards.
 	idlePerHost = 64
-	idleTimeout = 30 * time.Second
+	// Under the mock's 10 seconds, so that a request rarely meets a connection
+	// the other side is just closing.
+	idleTimeout = 5 * time.Second
 )
 
 // Client talks to one provider. It is safe for use by many goroutines.
 type Client struct {
-	base   string
-	http   *http.Client
-	dialer *net.Dialer
+	base      string
+	timeout   time.Duration
+	transport *http.Transport
+	dialer    *net.Dialer
 }
 
-// New returns a Client that gives each request timeout, which must be positive.
+// New returns a Client that gives each request timeout. It panics if timeout
+// isn't positive, because a request could then wait for ever.
 func New(baseURL string, timeout time.Duration) *Client {
+	if timeout <= 0 {
+		panic("provider: timeout must be positive")
+	}
 	// Shorter than the whole request: a provider that never answers a
 	// connection attempt must count as NotSent, not as a request that timed out.
 	dialer := &net.Dialer{Timeout: min(maxDialTimeout, timeout/2)}
+	// HTTP/1.1 only: HTTP/2 has resend rules of its own.
+	var protocols http.Protocols
+	protocols.SetHTTP1(true)
 	return &Client{
-		base:   strings.TrimRight(baseURL, "/"),
-		dialer: dialer,
-		http: &http.Client{
-			Timeout: timeout,
-			Transport: &http.Transport{
-				DialContext:         dialer.DialContext,
-				MaxIdleConnsPerHost: idlePerHost,
-				IdleConnTimeout:     idleTimeout,
-			},
-			// Following a redirect would be a second request.
-			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		base:    strings.TrimRight(baseURL, "/"),
+		timeout: timeout,
+		dialer:  dialer,
+		// No Proxy, on purpose: the environment must not decide where messages
+		// go, and a proxy that can't be reached wouldn't look like NotSent.
+		transport: &http.Transport{
+			DialContext:            dialer.DialContext,
+			Protocols:              &protocols,
+			MaxIdleConnsPerHost:    idlePerHost,
+			IdleConnTimeout:        idleTimeout,
+			MaxResponseHeaderBytes: maxAnswer,
 		},
 	}
 }
@@ -107,6 +119,8 @@ func (c *Client) Send(ctx context.Context, r Request) Result {
 		Body    string `json:"body"`
 	}{r.Recipient, r.Subject, r.Body})
 
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+"/v1/"+r.Channel+"/messages", bytes.NewReader(body))
 	if err != nil {
 		return failure(err)
@@ -118,16 +132,23 @@ func (c *Client) Send(ctx context.Context, r Request) Result {
 	// past the rate limit and the attempt count.
 	req.GetBody = nil
 
-	resp, err := c.http.Do(req)
+	// RoundTrip and not http.Client, which would follow a redirect with a second
+	// request and fails on a Location it can't read.
+	resp, err := c.transport.RoundTrip(req)
 	if err != nil {
 		return failure(err)
 	}
 	defer resp.Body.Close()
+	reason := "http_" + strconv.Itoa(resp.StatusCode)
+	// After a 101 the body is the connection itself, and reading it would not end
+	// with the timeout.
+	if resp.StatusCode < 200 {
+		return Result{Outcome: Uncertain, Reason: reason}
+	}
 	// The status already says what happened, so a body that can't be read
 	// changes nothing. Reading it to the end lets the connection be reused.
 	answer, _ := io.ReadAll(io.LimitReader(resp.Body, maxAnswer))
 
-	reason := "http_" + strconv.Itoa(resp.StatusCode)
 	switch class := resp.StatusCode / 100; {
 	case class == 2:
 		return Result{Outcome: Accepted, ProviderID: providerID(answer)}
@@ -146,7 +167,15 @@ func providerID(answer []byte) string {
 	if json.Unmarshal(answer, &fields) != nil {
 		return ""
 	}
-	return fields.ID
+	var id strings.Builder
+	kept := 0
+	for _, r := range fields.ID {
+		if kept < maxProviderID && unicode.IsPrint(r) {
+			id.WriteRune(r)
+			kept++
+		}
+	}
+	return id.String()
 }
 
 // failure classifies a request that got no answer. Only a failed connection

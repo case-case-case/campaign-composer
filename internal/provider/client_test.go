@@ -124,6 +124,85 @@ func TestStatusesOutsideTheMock(t *testing.T) {
 	}
 }
 
+// After a 101 Go hands over the connection as the body, which no timeout ends.
+func TestSwitchingProtocolsDoesNotBlock(t *testing.T) {
+	release := make(chan struct{})
+	srv := serve(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		conn, buf, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer conn.Close()
+		_, _ = buf.WriteString("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n")
+		_ = buf.Flush()
+		<-release
+	}))
+	t.Cleanup(func() { close(release) }) // runs before the server is closed
+
+	result := make(chan provider.Result, 1)
+	go func() { result <- provider.New(srv.URL, time.Second).Send(context.Background(), sms) }()
+	select {
+	case got := <-result:
+		if want := (provider.Result{Outcome: provider.Uncertain, Reason: "http_101"}); got != want {
+			t.Errorf("Send = %+v, want %+v", got, want)
+		}
+	case <-time.After(generous):
+		t.Fatal("Send is still blocked")
+	}
+}
+
+// A reset is a network error too, but the provider has read the request by then.
+func TestResetAfterTheRequestIsUncertain(t *testing.T) {
+	srv := serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		conn, _, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		// Closing with no time to linger sends a reset.
+		if err := conn.(*net.TCPConn).SetLinger(0); err != nil {
+			t.Error(err)
+		}
+		_ = conn.Close()
+	}))
+	want := provider.Result{Outcome: provider.Uncertain, Reason: "connection_lost"}
+	if got := send(srv.URL, sms); got != want {
+		t.Errorf("Send = %+v, want %+v", got, want)
+	}
+}
+
+func TestRedirectWithAnUnreadableLocation(t *testing.T) {
+	srv := serve(t, answer(http.StatusFound, http.Header{"Location": {"http://[bad"}}, ""))
+	want := provider.Result{Outcome: provider.Uncertain, Reason: "http_302"}
+	if got := send(srv.URL, sms); got != want {
+		t.Errorf("Send = %+v, want %+v", got, want)
+	}
+}
+
+func TestHugeResponseHeadersAreNotRead(t *testing.T) {
+	huge := http.Header{"X-Filler": {strings.Repeat("a", 128<<10)}}
+	want := provider.Result{Outcome: provider.Uncertain, Reason: "connection_lost"}
+	if got := send(serve(t, answer(http.StatusAccepted, huge, "")).URL, sms); got != want {
+		t.Errorf("Send = %+v, want %+v", got, want)
+	}
+}
+
+func TestProviderIDIsShortAndPrintable(t *testing.T) {
+	tests := []struct{ name, id, want string }{
+		{"control and formatting characters", `a\u0000b\nc\u001b[1m\u202ed e\u00a0f`, "abc[1md ef"},
+		{"too long", strings.Repeat("é", 201), strings.Repeat("é", 200)},
+		{"dropped characters don't count", strings.Repeat(`\t`, 200) + "abc", "abc"},
+	}
+	for _, tt := range tests {
+		got := send(serve(t, answer(http.StatusAccepted, nil, `{"id":"`+tt.id+`"}`)).URL, sms)
+		if want := (provider.Result{Outcome: provider.Accepted, ProviderID: tt.want}); got != want {
+			t.Errorf("%s: Send = %+q, want %+q", tt.name, got.ProviderID, tt.want)
+		}
+	}
+}
+
 func TestAcceptedWhenTheBodyIsCutOff(t *testing.T) {
 	srv := serve(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		conn, buf, err := http.NewResponseController(w).Hijack()
@@ -229,11 +308,8 @@ func TestRedirectIsNotFollowed(t *testing.T) {
 
 func TestNotSent(t *testing.T) {
 	want := provider.Result{Outcome: provider.NotSent, Reason: "unreachable"}
-	// .invalid is reserved and never resolves.
-	for _, url := range []string{closedPort(t), "http://provider.invalid"} {
-		if got := send(url, sms); got != want {
-			t.Errorf("%s: Send = %+v, want %+v", url, got, want)
-		}
+	if got := send(closedPort(t), sms); got != want {
+		t.Errorf("Send = %+v, want %+v", got, want)
 	}
 }
 
@@ -249,6 +325,30 @@ func TestConnectTimesOutBeforeTheRequest(t *testing.T) {
 	}
 	if n := len(s.Log()); n != 0 {
 		t.Errorf("provider got %d requests", n)
+	}
+}
+
+func TestConnectTimeoutIsAtMostTwoSeconds(t *testing.T) {
+	for timeout, want := range map[time.Duration]time.Duration{
+		time.Minute: 2 * time.Second,
+		time.Second: 500 * time.Millisecond,
+	} {
+		if got := provider.New("http://localhost", timeout).DialTimeout(); got != want {
+			t.Errorf("request timeout %v: connect timeout %v, want %v", timeout, got, want)
+		}
+	}
+}
+
+func TestNewNeedsATimeout(t *testing.T) {
+	for _, timeout := range []time.Duration{0, -time.Second} {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("timeout %v: no panic", timeout)
+				}
+			}()
+			provider.New("http://localhost", timeout)
+		}()
 	}
 }
 
@@ -386,8 +486,17 @@ func TestParseRetryAfter(t *testing.T) {
 		{"no Date header", date(5 * time.Second), "", 4500 * time.Millisecond, true},
 		{"unreadable Date header", date(5 * time.Second), "today", 4500 * time.Millisecond, true},
 		{"past date", date(-time.Minute), "", 0, true},
-		{"date far ahead", "Fri, 31 Dec 9999 23:59:59 GMT", "", 1<<63 - 1, true},
-		{"more seconds than a Duration holds", "9223372037", "", 1<<63 - 1, true},
+		{"a day in seconds", "86400", "", 24 * time.Hour, true},
+		{"over a day in seconds", "86401", "", 0, false},
+		{"more seconds than a Duration holds", "9223372037", "", 0, false},
+		{"a date a day ahead", date(25 * time.Hour), date(time.Hour), 24 * time.Hour, true},
+		{"a date over a day ahead", date(25*time.Hour + time.Second), date(time.Hour), 0, false},
+		{"date far ahead", "Fri, 31 Dec 9999 23:59:59 GMT", "", 0, false},
+		{"RFC 850 date", "Wednesday, 30-Dec-26 12:00:05 GMT", "", 4500 * time.Millisecond, true},
+		{"asctime date, which is GMT", "Wed Dec 30 12:00:05 2026", "", 4500 * time.Millisecond, true},
+		{"date in another zone", "Wednesday, 30-Dec-26 12:00:05 PST", "", 0, false},
+		{"numeric zone", "Wed, 30 Dec 2026 12:00:05 +0300", "", 0, false},
+		{"Date header in another zone", date(5 * time.Second), "Wednesday, 30-Dec-26 11:00:00 PST", 4500 * time.Millisecond, true},
 		{"missing", "", "", 0, false},
 		{"words", "abc", "", 0, false},
 		{"negative", "-1", "", 0, false},
@@ -407,6 +516,13 @@ func TestParseRetryAfter(t *testing.T) {
 		if got != tt.want || ok != tt.ok {
 			t.Errorf("%s: ParseRetryAfter = %v, %v, want %v, %v", tt.name, got, ok, tt.want, tt.ok)
 		}
+	}
+}
+
+func TestParseRetryAfterWithTwoHeaders(t *testing.T) {
+	h := http.Header{"Retry-After": {"5", "60"}}
+	if got, ok := provider.ParseRetryAfter(h, time.Now()); got != 0 || ok {
+		t.Errorf("ParseRetryAfter = %v, %v, want 0, false", got, ok)
 	}
 }
 

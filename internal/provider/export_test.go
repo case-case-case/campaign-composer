@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"syscall"
+	"time"
 )
 
 // StallConnects makes every new connection attempt hang, like a provider that
@@ -13,3 +14,6 @@ func (c *Client) StallConnects() {
 		return ctx.Err()
 	}
 }
+
+// DialTimeout is how long one connection attempt may take.
+func (c *Client) DialTimeout() time.Duration { return c.dialer.Timeout }
