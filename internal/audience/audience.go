@@ -1,5 +1,5 @@
-// Package audience selects the people a segment rule reaches. Whoever it returns
-// will get a message.
+// Package audience counts and selects the people a segment rule reaches. Those
+// that People returns will get a message.
 package audience
 
 import (
@@ -62,7 +62,7 @@ func People(ctx context.Context, q db.Querier, rule segment.Rule, now time.Time,
 	if err != nil {
 		return nil, fmt.Errorf("select people: %w", err)
 	}
-	return people(ctx, q, `SELECT u.id, u.first_name, u.city, `+recipient+`
+	return people(ctx, q, "select people", `SELECT u.id, u.first_name, u.city, `+recipient+`
 		FROM users u WHERE `+consented("$1")+` AND `+where+`
 		ORDER BY u.id`, append([]any{ch}, args...))
 }
@@ -73,9 +73,9 @@ func People(ctx context.Context, q db.Querier, rule segment.Rule, now time.Time,
 func Samples(ctx context.Context, q db.Querier, rule segment.Rule, now time.Time, n int) ([]Person, error) {
 	where, args, err := condition(rule, now, 2)
 	if err != nil {
-		return nil, fmt.Errorf("select people: %w", err)
+		return nil, fmt.Errorf("select samples: %w", err)
 	}
-	return people(ctx, q, `SELECT u.id, u.first_name, u.city, ''
+	return people(ctx, q, "select samples", `SELECT u.id, u.first_name, u.city, ''
 		FROM users u WHERE EXISTS (SELECT FROM consents c WHERE c.user_id = u.id AND c.granted)
 		AND `+where+`
 		ORDER BY u.id LIMIT $1`, append([]any{n}, args...))
@@ -118,14 +118,15 @@ func consented(channelArg string) string {
 	return "EXISTS (SELECT FROM consents c WHERE c.user_id = u.id AND c.channel = " + channelArg + " AND c.granted)"
 }
 
-func people(ctx context.Context, q db.Querier, sql string, args []any) ([]Person, error) {
+// people reads Person rows. action says in errors what the caller was doing.
+func people(ctx context.Context, q db.Querier, action, sql string, args []any) ([]Person, error) {
 	rows, err := q.Query(ctx, sql, args...)
 	if err != nil {
-		return nil, fmt.Errorf("select people: %w", err)
+		return nil, fmt.Errorf("%s: %w", action, err)
 	}
 	found, err := pgx.CollectRows(rows, pgx.RowToStructByPos[Person])
 	if err != nil {
-		return nil, fmt.Errorf("select people: %w", err)
+		return nil, fmt.Errorf("%s: %w", action, err)
 	}
 	return found, nil
 }

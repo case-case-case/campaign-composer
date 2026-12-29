@@ -11,8 +11,9 @@ import (
 const never = "FALSE"
 
 // Where returns the SQL test a user of the table aliased u has to pass, and the
-// values of its placeholders, which are numbered from firstArg. The rule may not
-// have been validated: its text only ever travels in the values.
+// values of its placeholders, which are numbered from firstArg. Callers must
+// validate the rule first. Where only makes unknown names match nobody: other
+// invalid values, such as an empty list of excluded cities, can match everyone.
 func (r Rule) Where(now time.Time, firstArg int) (string, []any) {
 	if len(r.Conditions) == 0 {
 		return "TRUE", nil

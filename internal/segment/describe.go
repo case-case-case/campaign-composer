@@ -36,11 +36,11 @@ func (p PurchaseCount) Describe() string {
 	if p.Op == "lte" && p.Value == 0 {
 		return lastDays(p.WithinDays) + " hiç satın alma yapmadı"
 	}
-	return fmt.Sprintf("%s %s %d kez satın alma yaptı", lastDays(p.WithinDays), bound(p.Op), p.Value)
+	return fmt.Sprintf("%s %s %d kez satın alma yaptı", lastDays(p.WithinDays), bound(p.Op), p.Value) + withNonBuyers(p.Op)
 }
 
 func (t TotalSpent) Describe() string {
-	return fmt.Sprintf("%s %s %s TL harcadı", lastDays(t.WithinDays), bound(t.Op), thousands(t.AmountTRY))
+	return fmt.Sprintf("%s %s %s TL harcadı", lastDays(t.WithinDays), bound(t.Op), thousands(t.AmountTRY)) + withNonBuyers(t.Op)
 }
 
 func (s SignedUp) Describe() string {
@@ -57,6 +57,15 @@ func bound(op string) string {
 		return "en fazla"
 	}
 	return "en az"
+}
+
+// withNonBuyers warns that "at most" also selects people who bought nothing,
+// which the words for spending or buying don't suggest.
+func withNonBuyers(op string) string {
+	if op == "lte" {
+		return " (hiç alışveriş yapmayanlar dahil)"
+	}
+	return ""
 }
 
 // list joins names as Turkish does: "A, B veya C".

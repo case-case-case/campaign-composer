@@ -190,16 +190,19 @@ func TestCitiesAndCombinedConditions(t *testing.T) {
 	})
 }
 
-// consenting has one user for each way consent can be recorded. The first user
-// is rewritten last, so that the table's own order isn't the order of the IDs.
+// consenting has one user for each way consent can be recorded, in two cities.
+// More of them agreed to SMS than to email, so that the two counts can't be
+// swapped unnoticed. The first user is rewritten last, so that the table's own
+// order isn't the order of the IDs.
 func consenting(t *testing.T) database {
 	t.Helper()
 	d := newDatabase(t,
 		user{name: "sms", consents: map[channel.Channel]bool{channel.SMS: true, channel.Email: false}},
 		user{name: "no row"},
-		user{name: "refused", consents: map[channel.Channel]bool{channel.SMS: false, channel.Email: false}},
-		user{name: "email", consents: map[channel.Channel]bool{channel.Email: true}},
+		user{name: "refused", city: "Ankara", consents: map[channel.Channel]bool{channel.SMS: false, channel.Email: false}},
+		user{name: "email", city: "Ankara", consents: map[channel.Channel]bool{channel.Email: true}},
 		user{name: "both", consents: map[channel.Channel]bool{channel.SMS: true, channel.Email: true}},
+		user{name: "texter", city: "Ankara", consents: map[channel.Channel]bool{channel.SMS: true}},
 	)
 	if _, err := d.Exec(context.Background(), `UPDATE users SET city = city WHERE first_name = 'sms'`); err != nil {
 		t.Fatalf("reorder users: %v", err)
@@ -207,38 +210,57 @@ func consenting(t *testing.T) database {
 	return d
 }
 
+// inCity is a rule that keeps some of the consenting users and excludes others.
+func inCity(city string) segment.Rule {
+	return rule(segment.City{Op: "in", Values: []string{city}})
+}
+
+func (d database) person(name, city, recipient string) audience.Person {
+	return audience.Person{UserID: d.ids[name], FirstName: name, City: city, Recipient: recipient}
+}
+
 func TestConsent(t *testing.T) {
 	d := consenting(t)
 	ctx := context.Background()
 
-	counts, err := audience.Count(ctx, d, rule(), now)
-	if want := (audience.Counts{Matching: 5, SMS: 2, Email: 2}); err != nil || counts != want {
-		t.Errorf("Count = %+v, %v, want %+v", counts, err, want)
-	}
-	none := rule(segment.City{Op: "in", Values: []string{"Ankara"}})
-	if counts, err := audience.Count(ctx, d, none, now); err != nil || counts != (audience.Counts{}) {
-		t.Errorf("Count of nobody = %+v, %v", counts, err)
-	}
-
-	person := func(name, recipient string) audience.Person {
-		return audience.Person{UserID: d.ids[name], FirstName: name, City: "İstanbul", Recipient: recipient}
-	}
-	for ch, want := range map[channel.Channel][]audience.Person{
-		channel.SMS:   {person("sms", "phone-sms"), person("both", "phone-both")},
-		channel.Email: {person("email", "email@example.test"), person("both", "both@example.test")},
+	for _, tt := range []struct {
+		rule       segment.Rule
+		counts     audience.Counts
+		sms, email []audience.Person
+	}{
+		{
+			rule:   rule(),
+			counts: audience.Counts{Matching: 6, SMS: 3, Email: 2},
+			sms: []audience.Person{d.person("sms", "İstanbul", "phone-sms"),
+				d.person("both", "İstanbul", "phone-both"), d.person("texter", "Ankara", "phone-texter")},
+			email: []audience.Person{d.person("email", "Ankara", "email@example.test"),
+				d.person("both", "İstanbul", "both@example.test")},
+		},
+		{
+			rule:   inCity("İstanbul"),
+			counts: audience.Counts{Matching: 3, SMS: 2, Email: 1},
+			sms: []audience.Person{d.person("sms", "İstanbul", "phone-sms"),
+				d.person("both", "İstanbul", "phone-both")},
+			email: []audience.Person{d.person("both", "İstanbul", "both@example.test")},
+		},
+		{rule: inCity("İzmir")},
 	} {
-		got, err := audience.People(ctx, d, rule(), now, ch)
-		if err != nil || !slices.Equal(got, want) {
-			t.Errorf("People(%s) = %+v, %v, want %+v", ch, got, err, want)
+		cities := tt.rule.Describe()
+		counts, err := audience.Count(ctx, d, tt.rule, now)
+		if err != nil || counts != tt.counts {
+			t.Errorf("%s: Count = %+v, %v, want %+v", cities, counts, err, tt.counts)
 		}
-		if got, err := audience.People(ctx, d, none, now, ch); err != nil || len(got) != 0 {
-			t.Errorf("People(%s) of nobody = %+v, %v", ch, got, err)
+		for ch, want := range map[channel.Channel][]audience.Person{channel.SMS: tt.sms, channel.Email: tt.email} {
+			got, err := audience.People(ctx, d, tt.rule, now, ch)
+			if err != nil || !slices.Equal(got, want) {
+				t.Errorf("%s: People(%s) = %+v, %v, want %+v", cities, ch, got, err, want)
+			}
 		}
 	}
 
 	ids, err := audience.IDs(ctx, d, rule(), now)
-	if err != nil || len(ids) != 5 {
-		t.Errorf("IDs = %v, %v, want all 5 whatever their consent", ids, err)
+	if err != nil || len(ids) != 6 {
+		t.Errorf("IDs = %v, %v, want all 6 whatever their consent", ids, err)
 	}
 }
 
@@ -262,36 +284,46 @@ func TestInvalidRulesAreRefused(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			// Without a database, a query would panic.
 			invalid := rule(condition)
-			refused := func(function string, nothing bool, err error) {
+			refused := func(function, action string, nothing bool, err error) {
 				t.Helper()
-				if !nothing || err == nil || !strings.Contains(err.Error(), invalid.Validate().Error()) {
+				if !nothing || err == nil || err.Error() != action+": "+invalid.Validate().Error() {
 					t.Errorf("%s: error %v, want the validation error and no result", function, err)
 				}
 			}
 			counts, err := audience.Count(ctx, nil, invalid, now)
-			refused("Count", counts == audience.Counts{}, err)
+			refused("Count", "count audience", counts == audience.Counts{}, err)
 			people, err := audience.People(ctx, nil, invalid, now, channel.SMS)
-			refused("People", people == nil, err)
+			refused("People", "select people", people == nil, err)
 			samples, err := audience.Samples(ctx, nil, invalid, now, 3)
-			refused("Samples", samples == nil, err)
+			refused("Samples", "select samples", samples == nil, err)
 			ids, err := audience.IDs(ctx, nil, invalid, now)
-			refused("IDs", ids == nil, err)
+			refused("IDs", "select user IDs", ids == nil, err)
 		})
 	}
 }
 
 func TestSamples(t *testing.T) {
 	d := consenting(t)
-	person := func(name string) audience.Person {
-		return audience.Person{UserID: d.ids[name], FirstName: name, City: "İstanbul"}
-	}
-	for n, want := range map[int][]audience.Person{
-		2:  {person("sms"), person("email")},
-		10: {person("sms"), person("email"), person("both")},
+	sms, email := d.person("sms", "İstanbul", ""), d.person("email", "Ankara", "")
+	both, texter := d.person("both", "İstanbul", ""), d.person("texter", "Ankara", "")
+	for _, tt := range []struct {
+		rule segment.Rule
+		n    int
+		want []audience.Person
+	}{
+		{rule(), 2, []audience.Person{sms, email}},
+		{rule(), 10, []audience.Person{sms, email, both, texter}},
+		{inCity("İstanbul"), 10, []audience.Person{sms, both}},
 	} {
-		got, err := audience.Samples(context.Background(), d, rule(), now, n)
-		if err != nil || !slices.Equal(got, want) {
-			t.Errorf("Samples(%d) = %+v, %v, want %+v", n, got, err, want)
+		got, err := audience.Samples(context.Background(), d, tt.rule, now, tt.n)
+		if err != nil || !slices.Equal(got, tt.want) {
+			t.Errorf("%s: Samples(%d) = %+v, %v, want %+v", tt.rule.Describe(), tt.n, got, err, tt.want)
 		}
+	}
+
+	// The database refuses a negative limit.
+	_, err := audience.Samples(context.Background(), d, rule(), now, -1)
+	if err == nil || !strings.HasPrefix(err.Error(), "select samples: ") {
+		t.Errorf("Samples(-1): error %v, want one about selecting samples", err)
 	}
 }

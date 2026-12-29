@@ -56,6 +56,6 @@
 
 **Alternatives:** let the model write the query; put escaped values into the SQL text.
 
-**Why:** whoever the query selects will get a message. A fixed set of fragments can be read and tested in advance. Text in a rule can't change the query. An unknown operator or event name selects nobody, and the rule is validated again right before the query.
+**Why:** whoever the query selects will get a message. A fixed set of fragments can be read and tested in advance. Text in a rule never becomes part of the query; an operator only chooses between the fixed fragments. `internal/audience` validates the rule again before querying, so an unknown operator or event name is an error there. In the SQL alone it would select nobody.
 
 **Cost:** the audience can only be described with the kinds of condition we have written. A new kind needs new code and tests.
