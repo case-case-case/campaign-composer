@@ -97,11 +97,48 @@ func TestSeed(t *testing.T) {
 	if err != nil {
 		t.Fatalf("event range: %v", err)
 	}
+	if oldest.Before(now.Add(-90 * 24 * time.Hour)) {
+		t.Errorf("oldest event is %v, more than 90 days before %v", oldest, now)
+	}
 	if oldest.After(now.Add(-85 * 24 * time.Hour)) {
 		t.Errorf("oldest event is %v, want at least 85 days before %v", oldest, now)
 	}
 	if newest.After(now) {
 		t.Errorf("newest event %v is after now", newest)
+	}
+}
+
+// The demo and later audience rules rely on these proportions.
+func TestSeedShape(t *testing.T) {
+	pool := seeded(t)
+
+	checks := []struct {
+		name      string
+		low, high int
+		sql       string
+		args      []any
+	}{
+		// 27 to 33% of 5000.
+		{"users in İstanbul", 1350, 1650, `SELECT count(*) FROM users WHERE city = 'İstanbul'`, nil},
+		// 67 to 73%.
+		{"users accepting SMS", 3350, 3650,
+			`SELECT count(*) FROM consents WHERE channel = 'sms' AND granted`, nil},
+		// 77 to 83%.
+		{"users accepting email", 3850, 4150,
+			`SELECT count(*) FROM consents WHERE channel = 'email' AND granted`, nil},
+		{"İstanbul users with an abandoned cart in 30 days", 100, 600, `
+			SELECT count(*) FROM users u
+			JOIN (SELECT user_id, max(occurred_at) AS at FROM events
+				WHERE type = 'cart_add' GROUP BY user_id) cart ON cart.user_id = u.id
+			WHERE u.city = 'İstanbul' AND cart.at >= $1
+			AND NOT EXISTS (SELECT FROM events p WHERE p.user_id = u.id
+				AND p.type = 'purchase' AND p.occurred_at >= cart.at)`,
+			[]any{now.Add(-30 * 24 * time.Hour)}},
+	}
+	for _, c := range checks {
+		if n := count(t, pool, c.sql, c.args...); n < c.low || n > c.high {
+			t.Errorf("%s = %d, want %d to %d", c.name, n, c.low, c.high)
+		}
 	}
 }
 
@@ -159,16 +196,27 @@ func TestSeedHasWindowEdges(t *testing.T) {
 	pool := seeded(t)
 
 	// The user must have no other event, so that only the window decides whether they match.
-	const sql = `SELECT count(*) FROM events e
+	const sql = `SELECT count(*) FROM events e JOIN users u ON u.id = e.user_id
 		WHERE e.type = 'cart_add' AND e.occurred_at = $1
 		AND (SELECT count(*) FROM events o WHERE o.user_id = e.user_id) = 1`
+	const inIstanbul = ` AND u.city = 'İstanbul'`
+	const bothChannels = ` AND (SELECT count(*) FROM consents c
+		WHERE c.user_id = u.id AND c.granted) = 2`
+
 	for _, days := range []int{7, 14, 30, 60} {
 		edge := now.Add(-time.Duration(days) * 24 * time.Hour)
-		if count(t, pool, sql, edge.Add(time.Hour)) == 0 {
-			t.Errorf("%d days: no cart_add 1 hour inside the window", days)
-		}
-		if count(t, pool, sql, edge.Add(-time.Hour)) == 0 {
-			t.Errorf("%d days: no cart_add 1 hour outside the window", days)
+		sides := map[string]time.Time{"inside": edge.Add(time.Hour), "outside": edge.Add(-time.Hour)}
+		for side, at := range sides {
+			n := count(t, pool, sql, at)
+			if n == 0 {
+				t.Errorf("%d days: no cart_add 1 hour %s the window", days, side)
+			}
+			if count(t, pool, sql+inIstanbul, at) != n {
+				t.Errorf("%d days, %s: not in İstanbul", days, side)
+			}
+			if count(t, pool, sql+bothChannels, at) != n {
+				t.Errorf("%d days, %s: does not accept both channels", days, side)
+			}
 		}
 	}
 }
