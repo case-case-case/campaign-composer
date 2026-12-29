@@ -6,10 +6,10 @@ import (
 	"unicode"
 )
 
-// fold reduces a city name to a form that ignores case, surrounding space and
+// Fold reduces a city name to a form that ignores case, surrounding space and
 // Turkish accents, including the dot on i, whether an accent is part of its
 // letter or a separate combining mark. It is only used for matching.
-func fold(s string) string {
+func Fold(s string) string {
 	return strings.Map(func(r rune) rune {
 		if unicode.Is(unicode.Mn, r) {
 			return -1
@@ -37,7 +37,7 @@ func fold(s string) string {
 func canonicalCities(names []string) []string {
 	var out []string
 	for _, name := range names {
-		if i := slices.IndexFunc(Cities, func(city string) bool { return fold(city) == fold(name) }); i >= 0 {
+		if i := slices.IndexFunc(Cities, func(city string) bool { return Fold(city) == Fold(name) }); i >= 0 {
 			name = Cities[i]
 		}
 		if !slices.Contains(out, name) {

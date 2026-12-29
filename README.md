@@ -1,6 +1,6 @@
 # Smart Campaign Composer
 
-A marketer will write a campaign request in Turkish, review the audience and SMS and email text that Claude proposes, and approve it for sending. So far there are the database schema, the Compose stack, health checks, seed data, the audience rules, the message rules, campaign drafts and their approval, the rate limiter, the send queue and a mock SMS and email provider.
+A marketer will write a campaign request in Turkish, review the audience and SMS and email text that Claude proposes, and approve it for sending. So far there are the database schema, the Compose stack, health checks, seed data, the audience rules, the message rules, campaign drafts and their approval, the rate limiter, the send queue, a mock SMS and email provider, and the step that turns a request into a draft, with a mock model.
 
 ## Setup
 
@@ -23,6 +23,10 @@ Emails use `example.com` and phone numbers start with `+90 000`, so nothing can 
 ## Audience rules
 
 A rule is a list of conditions that must all match, on city, cart and purchase events, abandoned carts, purchase count, total spent and sign-up date. `internal/segment` reads a rule from JSON, rejects unknown kinds, fields and values, and describes it in Turkish. Nothing in the running app uses it yet.
+
+## Mock model
+
+`internal/llm` has a stand-in for Claude that needs no API key. It looks for a few Turkish words in the request: cities, "son N gün", cart and purchase words, a percentage and channel names. It lists some things it recognises but can't express, such as "kadınlara", for the marketer to confirm. Its text is always the same few sentences, and it never adds a link, a code, a date or a discount that the request doesn't have.
 
 ## Mock provider
 
@@ -49,7 +53,7 @@ The api is a Go program backed by one PostgreSQL database. A one-off `setup` con
 
 Not built yet:
 
-- Claude integration and writing the message text
+- the Claude client (`internal/generate` turns a request into an audience and text, but only with the mock model, and nothing calls it yet)
 - the HTTP API for campaigns (`internal/campaign` has drafts, review and approval, but nothing calls it yet)
 - sending: the workers (the queue and the rate limiter exist, but nothing sends with them yet)
 - web interface

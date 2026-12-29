@@ -125,3 +125,35 @@ The data can change after the review. Someone with a longer name may have joined
 `failed` says that the provider took none of the attempts. After a timeout or a crash we don't know that, even if a later attempt is refused. Calling it `failed` could lead someone to send it again to a person who already has it.
 
 **Cost:** the messages of a crashed worker wait for up to 60 seconds. Somebody has to look into `unknown` messages, because the app can't. The lease can't stop a request: a worker that freezes between the last check and the request, and wakes up after the lease has run out, can still send while another worker sends too. Then only the provider's idempotency key prevents a second delivery. The same is true if the database server's clock is set forward by about a minute.
+
+## 13. A brief becomes a draft in two model calls, with one second attempt each
+
+**Decision:** `internal/generate` asks the model for the audience first. It checks and saves the answer, and only then asks for the text for that audience. If an answer fails our checks, the model gets one more attempt with a list of what was wrong. An audience that is still invalid is not saved. Text that can be read but still has problems is saved, and can't be approved until the marketer has corrected them. A link that the brief doesn't have also costs the second attempt; if there is still one after that, the marketer has to confirm it. So far only a mock model exists, and nothing calls this package: the Claude client and the HTTP API aren't built yet.
+
+**Alternatives:** one call for everything; as many attempts as it takes; correct a bad answer in our own code.
+
+**Why:** the text is written for the audience that our code has accepted, described in our own words. If the second call fails, the audience is kept and only the text has to be generated again. The list of errors tells the model what to change, and stopping after one more attempt limits the wait and the cost. Changing a bad rule ourselves would mean guessing who should get a message.
+
+The errors for the second attempt are built from the field, the code and the numbers. The messages that the marketer sees can name a customer, and the model must never get customer data.
+
+**Cost:** two calls take longer than one, and one brief can cost four. The model does learn how long a text gets for the longest name, but not the name.
+
+## 14. The text is shown while it is written, and checked afterwards
+
+**Decision:** the text is passed on as it arrives, as a draft, and saved once, when the whole answer has been read. Until then the campaign keeps the text it had, which is none if the audience was just generated.
+
+**Alternatives:** show the text only after the checks; save every piece.
+
+**Why:** the marketer doesn't have to wait for the whole answer in front of an empty page. The checks need the complete text, because a length is only known at the end. Saving it once means that a lost connection can't leave half a message behind.
+
+**Cost:** the marketer can see text that is never saved: when a second attempt starts, when someone changes the campaign meanwhile, or when the call fails. If the browser disconnects, the call is cancelled and its text is lost.
+
+## 15. JSON from outside is read by exact names
+
+**Decision:** `internal/strictjson` reads an object by its exact field names and reports a repeated one. Rules and the answers of the model go through it, and unknown or missing fields are errors.
+
+**Alternatives:** decode into structs with `encoding/json`, with or without `DisallowUnknownFields`.
+
+**Why:** `encoding/json` matches names in any case and keeps the last value. It would read `{"conditions":[...],"CONDITIONS":[]}` as a rule without conditions, which means everyone, and `DisallowUnknownFields` doesn't object.
+
+**Cost:** every field is read by hand. An answer with one harmless extra field costs a second attempt.

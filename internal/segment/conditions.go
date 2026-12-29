@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+
+	"campaigncomposer/internal/strictjson"
 )
 
 const (
@@ -50,7 +52,7 @@ func (c City) Validate() error {
 	}
 	for _, value := range c.Values {
 		if !slices.Contains(Cities, value) {
-			errs = append(errs, fieldError{"values", quote(value) + " is not a known city"})
+			errs = append(errs, fieldError{"values", strictjson.Quote(value) + " is not a known city"})
 		}
 	}
 	return errors.Join(errs...)

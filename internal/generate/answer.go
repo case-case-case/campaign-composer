@@ -1,0 +1,219 @@
+package generate
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+	"unicode/utf8"
+
+	"campaigncomposer/internal/audience"
+	"campaigncomposer/internal/channel"
+	"campaigncomposer/internal/content"
+	"campaigncomposer/internal/llm"
+	"campaigncomposer/internal/segment"
+	"campaigncomposer/internal/strictjson"
+)
+
+// What a second attempt gets to see of the first one.
+const (
+	maxErrors      = 20
+	maxErrorLength = 200       // characters
+	maxPrevious    = 16 * 1024 // bytes; a complete answer is shorter
+)
+
+// channelOf are the message fields.
+var channelOf = map[string]channel.Channel{
+	"sms_body": channel.SMS, "email_subject": channel.Email, "email_body": channel.Email,
+}
+
+type segmentAnswer struct {
+	rule        segment.Rule
+	unsupported []string
+	channels    []channel.Channel
+}
+
+// readSegment reads a segment answer. It only returns an answer that has no
+// problems, and never takes a missing or doubtful rule for one without
+// conditions, which would be everyone.
+func readSegment(out []byte) (segmentAnswer, []string, error) {
+	object, problems := readObject(out, "is_campaign", "conditions", "unsupported", "channels")
+	add := func(format string, args ...any) { problems = append(problems, fmt.Sprintf(format, args...)) }
+
+	if raw, ok := object["is_campaign"]; ok {
+		switch string(raw) {
+		case "false":
+			return segmentAnswer{}, nil, notACampaign
+		case "true":
+		default:
+			add("is_campaign: must be true or false")
+		}
+	}
+
+	var a segmentAnswer
+	if raw, ok := object["conditions"]; ok {
+		var err error
+		if a.rule, err = segment.ParseRule(slices.Concat([]byte(`{"conditions":`), raw, []byte(`}`))); err != nil {
+			problems = append(problems, strings.Split(err.Error(), "\n")...)
+		}
+	}
+
+	parts, errs := stringList(object, "unsupported")
+	problems = append(problems, errs...)
+	for _, part := range parts {
+		if part = content.Normalize(part); part == "" {
+			continue
+		}
+		if n := utf8.RuneCountInString(part); n > llm.MaxUnsupportedLength {
+			add("unsupported: at most %d characters are allowed in one part, got %d", llm.MaxUnsupportedLength, n)
+		}
+		a.unsupported = append(a.unsupported, part)
+	}
+	// Dropping some would hide them from the marketer.
+	if n := len(a.unsupported); n > llm.MaxUnsupported {
+		add("unsupported: at most %d parts are allowed, got %d", llm.MaxUnsupported, n)
+	}
+
+	names, errs := stringList(object, "channels")
+	problems = append(problems, errs...)
+	for _, name := range names {
+		ch := channel.Channel(name)
+		switch {
+		case !slices.Contains(channel.All, ch):
+			add("channels: %s is not a channel", strictjson.Quote(name))
+		case slices.Contains(a.channels, ch):
+			add("channels: %s appears more than once", strictjson.Quote(name))
+		}
+		a.channels = append(a.channels, ch)
+	}
+	if len(a.channels) == 0 {
+		a.channels = channel.All
+	}
+	if len(problems) > 0 {
+		return segmentAnswer{}, problems, nil
+	}
+	return a, nil, nil
+}
+
+// readDraft reads a messages answer. Text for a channel that is off is dropped.
+func readDraft(out []byte, channels []channel.Channel) (content.Draft, []string) {
+	object, problems := readObject(out, "sms_body", "email_subject", "email_body")
+	text := func(name string) string {
+		raw, ok := object[name]
+		if !ok {
+			return ""
+		}
+		var text string
+		if json.Unmarshal(raw, &text) != nil {
+			problems = append(problems, name+": must be a string")
+		}
+		if !slices.Contains(channels, channelOf[name]) {
+			return ""
+		}
+		return content.Normalize(text)
+	}
+	d := content.Draft{SMSBody: text("sms_body"), EmailSubject: text("email_subject"), EmailBody: text("email_body")}
+	if len(problems) > 0 {
+		return content.Draft{}, problems
+	}
+	return d, nil
+}
+
+// readObject reads an object that must have exactly these names. The object it
+// returns has no null in it.
+func readObject(out []byte, names ...string) (strictjson.Object, []string) {
+	object, errs := strictjson.ReadObject(out)
+	var problems []string
+	for _, err := range errs {
+		problems = append(problems, err.Error())
+	}
+	if object == nil {
+		return nil, problems
+	}
+	for _, name := range object.Names() {
+		if !slices.Contains(names, name) {
+			problems = append(problems, "unknown field "+strictjson.Quote(name))
+		}
+	}
+	for _, name := range names {
+		if raw, ok := object[name]; !ok || string(raw) == "null" {
+			problems = append(problems, name+": is required")
+			delete(object, name)
+		}
+	}
+	return object, problems
+}
+
+func stringList(object strictjson.Object, name string) (list, problems []string) {
+	raw, ok := object[name]
+	if !ok {
+		return nil, nil
+	}
+	// Pointers, because null would be read as an empty string.
+	var items []*string
+	if json.Unmarshal(raw, &items) != nil || slices.Contains(items, nil) {
+		return nil, []string{name + ": must be a list of strings"}
+	}
+	for _, item := range items {
+		list = append(list, *item)
+	}
+	return list, nil
+}
+
+// check validates a draft for the people it would reach, and returns what the
+// model has to correct.
+func (j *job) check(ctx context.Context, d content.Draft) ([]string, error) {
+	c := j.campaign
+	longest := map[string]content.Values{}
+	for name, text := range map[string]string{
+		"sms_body": d.SMSBody, "email_subject": d.EmailSubject, "email_body": d.EmailBody,
+	} {
+		var err error
+		longest[name], err = audience.Longest(ctx, j.Campaigns.Pool, *c.Rule, j.Campaigns.Now(), channelOf[name], text)
+		if err != nil {
+			return nil, err
+		}
+	}
+	var problems []string
+	for _, p := range content.Validate(d, c.Channels, longest) {
+		if problem := explain(p); !slices.Contains(problems, problem) {
+			problems = append(problems, problem)
+		}
+	}
+	for _, url := range content.ForeignURLs(c.Brief, d, c.Channels) {
+		problems = append(problems, "the brief doesn't have the link "+strictjson.Quote(url)+": use only links from the brief")
+	}
+	return problems, nil
+}
+
+// explain says in English what is wrong with a text. It leaves out p.Message,
+// which can name a customer.
+func explain(p content.Problem) string {
+	switch p.Code {
+	case "empty":
+		return p.Field + ": must not be empty"
+	case "too_long":
+		return fmt.Sprintf("%s: is up to %d characters long once the variables are filled in, the limit is %d",
+			p.Field, p.Length, p.Limit)
+	case "line_break":
+		return p.Field + ": must be a single line"
+	case "unknown_variable":
+		return p.Field + ": has an unknown variable, only {{first_name}} and {{city}} exist"
+	case "broken_variable":
+		return p.Field + ": has braces that aren't a complete {{first_name}} or {{city}}"
+	}
+	return p.Field + ": " + p.Code
+}
+
+// feedback prepares the first answer and its problems for a second attempt.
+func feedback(out []byte, problems []string) (previous string, errs []string) {
+	previous = strings.ToValidUTF8(string(out[:min(len(out), maxPrevious)]), "")
+	for _, problem := range problems[:min(len(problems), maxErrors)] {
+		if runes := []rune(problem); len(runes) > maxErrorLength {
+			problem = string(runes[:maxErrorLength])
+		}
+		errs = append(errs, problem)
+	}
+	return previous, errs
+}

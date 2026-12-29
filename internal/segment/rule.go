@@ -1,13 +1,12 @@
 package segment
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
-	"strconv"
 	"time"
+
+	"campaigncomposer/internal/strictjson"
 )
 
 const (
@@ -41,19 +40,16 @@ func ParseRule(data []byte) (Rule, error) {
 	if len(data) > maxRuleBytes {
 		return Rule{}, fmt.Errorf("rule: must be at most %d bytes", maxRuleBytes)
 	}
-	if !json.Valid(data) {
-		return Rule{}, errors.New("rule: not a single valid JSON document")
-	}
-	top, errs := readObject(data)
+	top, errs := strictjson.ReadObject(data)
 	if top == nil {
 		return Rule{}, fmt.Errorf("rule: %w", errors.Join(errs...))
 	}
 	for i := range errs {
 		errs[i] = fmt.Errorf("rule: %w", errs[i])
 	}
-	for _, name := range top.names() {
+	for _, name := range top.Names() {
 		if name != "conditions" {
-			errs = append(errs, fmt.Errorf("rule: unknown field %s", quote(name)))
+			errs = append(errs, fmt.Errorf("rule: unknown field %s", strictjson.Quote(name)))
 		}
 	}
 
@@ -135,7 +131,7 @@ func (r *Rule) UnmarshalJSON(data []byte) error {
 // parseCondition reads one element of the list. The condition is only usable
 // when there are no problems.
 func parseCondition(data []byte) (Condition, []error) {
-	object, problems := readObject(data)
+	object, problems := strictjson.ReadObject(data)
 	if object == nil {
 		return nil, problems
 	}
@@ -146,12 +142,12 @@ func parseCondition(data []byte) (Condition, []error) {
 	}
 	read, ok := readers[kind]
 	if !ok {
-		return nil, append(problems, fieldError{"kind", "unknown kind " + quote(kind)})
+		return nil, append(problems, fieldError{"kind", "unknown kind " + strictjson.Quote(kind)})
 	}
 	condition := read(f)
 	problems = append(problems, f.errs...)
-	for _, name := range f.left.names() {
-		problems = append(problems, fmt.Errorf("unknown field %s", quote(name)))
+	for _, name := range f.left.Names() {
+		problems = append(problems, fmt.Errorf("unknown field %s", strictjson.Quote(name)))
 	}
 	for _, err := range split(condition.Validate()) {
 		// A field that couldn't be read is already reported.
@@ -164,48 +160,9 @@ func parseCondition(data []byte) (Condition, []error) {
 	return condition, problems
 }
 
-// object holds the members of a JSON object by their exact names.
-type object map[string]json.RawMessage
-
-func (o object) names() []string {
-	names := make([]string, 0, len(o))
-	for name := range o {
-		names = append(names, name)
-	}
-	slices.Sort(names)
-	return names
-}
-
-// readObject reads a valid JSON value as an object. encoding/json would match
-// field names in any case and let a repeated name replace the earlier value, so
-// names are kept exactly and repeats are reported. The object is nil when the
-// value is something else.
-func readObject(data []byte) (object, []error) {
-	notObject := []error{errors.New("must be a JSON object")}
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	if start, err := decoder.Token(); err != nil || start != json.Delim('{') {
-		return nil, notObject
-	}
-	members := object{}
-	var errs []error
-	for decoder.More() {
-		token, err := decoder.Token()
-		name, ok := token.(string)
-		var value json.RawMessage
-		if err != nil || !ok || decoder.Decode(&value) != nil {
-			return nil, notObject
-		}
-		if _, repeated := members[name]; repeated {
-			errs = append(errs, fmt.Errorf("field %s appears more than once", quote(name)))
-		}
-		members[name] = value
-	}
-	return members, errs
-}
-
 // fields reads the members of one condition, removing each as it goes.
 type fields struct {
-	left   object
+	left   strictjson.Object
 	failed map[string]bool
 	errs   []error
 }
@@ -279,12 +236,3 @@ func split(err error) []error {
 }
 
 func isNull(raw json.RawMessage) bool { return string(raw) == "null" }
-
-// quote makes untrusted text safe and short enough to repeat in an error.
-func quote(s string) string {
-	const limit = 40
-	if runes := []rune(s); len(runes) > limit {
-		s = string(runes[:limit]) + "..."
-	}
-	return strconv.Quote(s)
-}
