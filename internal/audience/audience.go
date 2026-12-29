@@ -79,22 +79,10 @@ func People(ctx context.Context, q db.Querier, rule segment.Rule, now time.Time,
 	return list, nil
 }
 
-// Longest returns the values of the person for whom text is longest once it is
-// rendered, among those People returns. Ties go to the lowest user ID. It is
-// empty when nobody can be reached or the text is the same for everyone.
-func Longest(ctx context.Context, q db.Querier, rule segment.Rule, now time.Time, ch channel.Channel, text string) (content.Values, error) {
-	if !content.HasVariables(text) {
-		return content.Values{}, nil
-	}
-	list, err := People(ctx, q, rule, now, ch)
-	if err != nil {
-		return content.Values{}, fmt.Errorf("find longest text: %w", err)
-	}
-	return LongestIn(list, text), nil
-}
-
-// LongestIn is Longest for people who are already loaded. The approval needs
-// it, because a second query could find other people than the ones it sends to.
+// LongestIn returns the values of the person for whom text is longest once it is
+// rendered. Ties go to the first one. It is empty without people, or when the
+// text is the same for everyone. It takes a list and not a rule, because a
+// second query could find other people than the ones who get the message.
 func LongestIn(list []Person, text string) content.Values {
 	var longest content.Values
 	if !content.HasVariables(text) {

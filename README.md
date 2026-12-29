@@ -43,9 +43,7 @@ Customers' names, phone numbers and email addresses from the database are never 
 
 ## Mock model
 
-The stand-in for Claude needs no API key. It reads only a few fixed Turkish phrases in the request: cities, "son N gün", cart and purchase words, a percentage right before "indirim", and channel names. It doesn't try to understand more. A number, a period or a negation outside these phrases isn't applied, but listed for the marketer to confirm, for example "90 gün içinde satın almayan" or "İstanbul'da yaşamayan". Some of what it lists would be a normal condition for Claude, such as "1000 TL'den fazla harcayan". Other words that it doesn't know can go unnoticed, so read the audience before you approve it.
-
-Its text is always the same few sentences, and it never adds a link, a code, a date or a discount that the request doesn't have.
+The stand-in for Claude needs no API key: it reads a few fixed Turkish phrases (cities, "son N gün", cart and purchase words, a percentage right before "indirim", channel names) and always writes the same few sentences. Every other word has to be on a short list of harmless ones, such as "müşteri" or "gönder"; if it isn't, its clause is listed for the marketer to confirm, and a discount in that clause isn't offered.
 
 ## Mock provider
 

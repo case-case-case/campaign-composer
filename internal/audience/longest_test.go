@@ -12,11 +12,11 @@ import (
 
 func longest(t *testing.T, d database, r segment.Rule, ch channel.Channel, text string) content.Values {
 	t.Helper()
-	got, err := audience.Longest(context.Background(), d, r, now, ch, text)
+	people, err := audience.People(context.Background(), d, r, now, ch)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return got
+	return audience.LongestIn(people, text)
 }
 
 func TestLongest(t *testing.T) {
@@ -57,10 +57,6 @@ func TestLongest(t *testing.T) {
 	nobody := rule(segment.City{Op: "in", Values: []string{"Trabzon"}})
 	if got := longest(t, d, nobody, channel.SMS, "{{first_name}}"); got != (content.Values{}) {
 		t.Errorf("empty audience: got %+v", got)
-	}
-
-	if _, err := audience.Longest(context.Background(), d, rule(), now, "fax", "{{city}}"); err == nil {
-		t.Error("unknown channel: no error")
 	}
 }
 
