@@ -108,6 +108,12 @@ func messages(campaign pgtype.UUID, d content.Draft, ch channel.Channel, people 
 	rows := make([][]any, len(people))
 	for i, p := range people {
 		subject, body := content.Render(subject, values(p)), content.Render(body, values(p))
+		// Validation saw only the longest text. For somebody without a city,
+		// "{{city}}" alone leaves nothing.
+		if field := blankField(ch, subject, body); field != "" {
+			return nil, &InvalidError{Problems: []content.Problem{{Field: field, Code: "empty",
+				Message: "Bu metin bazı kişiler için boş kalıyor. Alanların yanına başka sözcükler de yazın."}}}
+		}
 		// Validation has refused this already, unless it has a mistake.
 		if utf8.RuneCountInString(subject) > content.MaxEmailSubject || utf8.RuneCountInString(body) > limit {
 			return nil, fmt.Errorf("the %s message for user %d is over the limit", ch, p.UserID)
@@ -115,6 +121,19 @@ func messages(campaign pgtype.UUID, d content.Draft, ch channel.Channel, people 
 		rows[i] = []any{campaign, p.UserID, string(ch), p.Recipient, subject, body}
 	}
 	return rows, nil
+}
+
+// blankField names the field that has nothing to show, if there is one.
+func blankField(ch channel.Channel, subject, body string) string {
+	switch {
+	case ch == channel.SMS && blank(body):
+		return "sms_body"
+	case ch == channel.Email && blank(subject):
+		return "email_subject"
+	case ch == channel.Email && blank(body):
+		return "email_body"
+	}
+	return ""
 }
 
 // storedCounts counts the messages of an approved campaign. Matching is the

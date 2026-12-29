@@ -1,6 +1,7 @@
 package campaign_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -28,15 +29,16 @@ func TestReviewDraft(t *testing.T) {
 	equal(t, "problems", codes(r.Problems), []string{})
 	equal(t, "confirmations", keys(r.Confirmations), []string{})
 
-	sample := func(name, shown string) campaign.Sample {
-		return campaign.Sample{FirstName: name, City: "İstanbul",
-			SMSBody:      "Merhaba " + shown + ", %30 indirim seni bekliyor.",
-			EmailSubject: shown + ", %30 indirim",
-			EmailBody:    "Merhaba " + shown + ",\nİstanbul için %30 indirim başladı."}
+	// Each sample has exactly the texts that this person will get.
+	want := []campaign.Sample{
+		{FirstName: "Ayşe", City: "İstanbul", SMSBody: "Merhaba Ayşe, %30 indirim seni bekliyor.",
+			EmailSubject: "Ayşe, %30 indirim", EmailBody: "Merhaba Ayşe,\nİstanbul için %30 indirim başladı."},
+		{FirstName: "Muhammed Abdurrahman", City: "İstanbul",
+			SMSBody: "Merhaba Muhammed Abdurrahman, %30 indirim seni bekliyor."},
+		{City: "İstanbul", EmailSubject: "Değerli Müşterimiz, %30 indirim",
+			EmailBody: "Merhaba Değerli Müşterimiz,\nİstanbul için %30 indirim başladı."},
 	}
-	want := []campaign.Sample{sample("Ayşe", "Ayşe"), sample("Muhammed Abdurrahman", "Muhammed Abdurrahman"),
-		sample("", "Değerli Müşterimiz")}
-	if len(r.Samples) != 3 || r.Samples[0] != want[0] || r.Samples[1] != want[1] || r.Samples[2] != want[2] {
+	if !slices.Equal(r.Samples, want) {
 		t.Errorf("samples: got %+v, want %+v", r.Samples, want)
 	}
 
@@ -89,6 +91,104 @@ func TestReviewUsesLongestPerson(t *testing.T) {
 			t.Errorf("SMS parts with %d characters and a name: got %d, want %d", ownText, r.SMSParts, want)
 		}
 	}
+}
+
+// The longest SMS isn't always the one that takes the most parts: one letter
+// outside GSM-7 cuts a part from 160 characters to 70.
+func TestSMSPartsOfEveryRecipient(t *testing.T) {
+	f := setup(t,
+		person{name: "Abdurrahman", accepts: both},                    // 111 characters, 1 part
+		person{name: "Işıl", accepts: []channel.Channel{channel.SMS}}, // 104 characters, 2 parts
+		person{name: "Ece", accepts: both},                            // 103 characters, 1 part
+		person{name: strings.Repeat("ş", 50)},                         // accepts nothing
+	)
+	d := content.Draft{SMSBody: "{{first_name}}" + strings.Repeat("a", 100), EmailSubject: "Konu", EmailBody: "Metin"}
+	c := f.ready(inCity("İstanbul"), d, both...)
+	if got := f.review(c).SMSParts; got != 2 {
+		t.Errorf("draft: %d parts, want 2", got)
+	}
+	if _, err := f.Approve(f.ctx, c.ID, c.Revision, nil); err != nil {
+		t.Fatal(err)
+	}
+	c, err := f.Get(f.ctx, c.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := f.review(c).SMSParts; got != 2 {
+		t.Errorf("approved: %d parts, want 2", got)
+	}
+}
+
+func TestSamplesAreRecipients(t *testing.T) {
+	f := setup(t,
+		person{name: "Refik"},
+		person{name: "Efe", accepts: []channel.Channel{channel.Email}},
+		person{name: "Ali", accepts: []channel.Channel{channel.SMS}},
+		person{name: "Ece", accepts: []channel.Channel{channel.SMS}},
+		person{name: "Gül", accepts: both},
+		person{name: "Can", accepts: both},
+	)
+	d := content.Draft{SMSBody: "s {{first_name}}", EmailSubject: "k {{first_name}}", EmailBody: "e {{first_name}}"}
+	c := f.ready(inCity("İstanbul"), d, both...)
+	for _, tt := range []struct {
+		channels []channel.Channel
+		want     []string // name, SMS, subject and email
+	}{
+		{both, []string{"Efe||k Efe|e Efe", "Ali|s Ali||", "Ece|s Ece||"}},
+		{[]channel.Channel{channel.Email, channel.SMS}, []string{"Efe||k Efe|e Efe", "Ali|s Ali||", "Ece|s Ece||"}},
+		{[]channel.Channel{channel.SMS}, []string{"Ali|s Ali||", "Ece|s Ece||", "Gül|s Gül||"}},
+		{[]channel.Channel{channel.Email}, []string{"Efe||k Efe|e Efe", "Gül||k Gül|e Gül", "Can||k Can|e Can"}},
+	} {
+		var err error
+		if c, err = f.Update(f.ctx, c.ID, c.Revision, campaign.Edit{Channels: &tt.channels}); err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, s := range f.review(c).Samples {
+			got = append(got, strings.Join([]string{s.FirstName, s.SMSBody, s.EmailSubject, s.EmailBody}, "|"))
+		}
+		if !slices.Equal(got, tt.want) {
+			t.Errorf("%v: got %q, want %q", tt.channels, got, tt.want)
+		}
+	}
+}
+
+// Nobody gets the channel, so a problem can't be about a person.
+func TestChannelThatReachesNobody(t *testing.T) {
+	f := setup(t, person{name: "Ayşe", accepts: []channel.Channel{channel.Email}})
+	c := f.ready(inCity("İstanbul"), texts, both...)
+	check := func(e campaign.Edit, want ...string) []content.Problem {
+		t.Helper()
+		var err error
+		if c, err = f.Update(f.ctx, c.ID, c.Revision, e); err != nil {
+			t.Fatal(err)
+		}
+		problems := f.review(c).Problems
+		if got := codes(problems); !slices.Equal(got, want) {
+			t.Errorf("%.40q: got %q, want %q", *e.SMSBody, got, want)
+		}
+		return problems
+	}
+	long := strings.Repeat("a", 161)
+	check(campaign.Edit{SMSBody: ptr("{{first_name}}" + long[:150])}) // over with the fallback name
+	check(campaign.Edit{SMSBody: ptr("{{city}}" + long)})
+	check(campaign.Edit{SMSBody: ptr("{{city}}")})
+	check(campaign.Edit{SMSBody: ptr(long[:160])})
+	if p := check(campaign.Edit{SMSBody: &long}, "sms_body too_long"); p[0].Message != "161 karakter, en fazla 160 olabilir." {
+		t.Errorf("message is %q", p[0].Message)
+	}
+	check(campaign.Edit{SMSBody: ptr("")}, "sms_body empty")
+	check(campaign.Edit{SMSBody: ptr("\u200b")}, "sms_body empty")
+	check(campaign.Edit{SMSBody: ptr("{{city}} {{isim}} {{")}, "sms_body unknown_variable", "sms_body broken_variable")
+	// The channel with people is still checked with them.
+	check(campaign.Edit{SMSBody: ptr("{{first_name}}" + long[:150]), EmailSubject: ptr("{{first_name}}" + long[:77])},
+		"email_subject too_long")
+
+	// The other way round: nobody accepts email.
+	f.exec(`UPDATE consents SET channel = 'sms'`)
+	check(campaign.Edit{SMSBody: ptr("Merhaba"), EmailSubject: ptr("{{first_name}}\n" + long[:75]), EmailBody: ptr("{{city}}")},
+		"email_subject line_break")
+	check(campaign.Edit{SMSBody: ptr("{{first_name}}" + long[:157]), EmailSubject: ptr("Konu")}, "sms_body too_long")
 }
 
 // Half of all users is enough for the question, one person less isn't.
@@ -161,6 +261,7 @@ func TestReviewApproved(t *testing.T) {
 	d := texts
 	d.SMSBody = "{{first_name}}" + strings.Repeat("ş", 64)
 	c := f.ready(segment.Rule{}, d, both...)
+	approvedAt := f.clock.next()
 	if _, err := f.Approve(f.ctx, c.ID, c.Revision, []string{"targets_everyone"}); err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +269,7 @@ func TestReviewApproved(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Status != "approved" || c.ApprovedAt == nil || !c.ApprovedAt.Equal(now) {
+	if c.Status != "approved" || c.ApprovedAt == nil || !c.ApprovedAt.Equal(approvedAt) {
 		t.Errorf("campaign is %+v", c)
 	}
 	f.add(person{name: "Yeni", accepts: both})

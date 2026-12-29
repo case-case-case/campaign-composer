@@ -3,9 +3,12 @@ package campaign
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"campaigncomposer/internal/audience"
 	"campaigncomposer/internal/channel"
@@ -30,7 +33,7 @@ type Review struct {
 	Problems      []content.Problem `json:"problems"`    // each of them blocks the approval
 	Confirmations []Confirmation    `json:"confirmations"`
 	Samples       []Sample          `json:"samples"`
-	SMSParts      int               `json:"sms_parts"` // for the longest SMS
+	SMSParts      int               `json:"sms_parts"` // the most that one person's SMS takes
 }
 
 // Confirmation is something the marketer has to agree to before the approval.
@@ -39,8 +42,8 @@ type Confirmation struct {
 	Message string `json:"message"`
 }
 
-// Sample shows how the text of the enabled channels reads for one person. It
-// doesn't say that the person accepts all of these channels.
+// Sample is what one of the recipients gets. The text of a channel that doesn't
+// reach this person is empty.
 type Sample struct {
 	FirstName    string `json:"first_name"`
 	City         string `json:"city"`
@@ -69,36 +72,15 @@ func (s *Service) Review(ctx context.Context, c Campaign) (Review, error) {
 }
 
 func (s *Service) reviewDraft(ctx context.Context, c Campaign, r *Review) error {
-	now := s.Now()
-	f, err := look(ctx, s.Pool, c, now)
+	f, err := look(ctx, s.Pool, c, s.Now())
 	if err != nil {
 		return err
 	}
 	r.Counts = f.counts
 	r.Problems = append(r.Problems, f.problems(c)...)
 	r.Confirmations = append(r.Confirmations, f.confirmations(c)...)
-	if slices.Contains(c.Channels, channel.SMS) {
-		r.SMSParts, _ = content.SMSParts(content.Render(c.Draft.SMSBody, f.longest["sms_body"]))
-	}
-	if c.Rule == nil {
-		return nil
-	}
-	people, err := audience.Samples(ctx, s.Pool, *c.Rule, now, maxSamples)
-	if err != nil {
-		return err
-	}
-	for _, p := range people {
-		v := values(p)
-		sample := Sample{FirstName: p.FirstName, City: p.City}
-		if slices.Contains(c.Channels, channel.SMS) {
-			sample.SMSBody = content.Render(c.Draft.SMSBody, v)
-		}
-		if slices.Contains(c.Channels, channel.Email) {
-			sample.EmailSubject = content.Render(c.Draft.EmailSubject, v)
-			sample.EmailBody = content.Render(c.Draft.EmailBody, v)
-		}
-		r.Samples = append(r.Samples, sample)
-	}
+	r.Samples = append(r.Samples, f.samples(c.Draft)...)
+	r.SMSParts = f.smsParts(c.Draft.SMSBody)
 	return nil
 }
 
@@ -111,14 +93,18 @@ func (s *Service) stored(ctx context.Context, id string) (counts audience.Counts
 	if counts, err = storedCounts(ctx, s.Pool, key); err != nil {
 		return counts, 0, err
 	}
-	var longest string
-	err = s.Pool.QueryRow(ctx, `SELECT coalesce((SELECT body FROM messages
-		WHERE campaign_id = $1 AND channel = 'sms'
-		ORDER BY char_length(body) DESC, user_id LIMIT 1), '')`, key).Scan(&longest)
+	rows, err := s.Pool.Query(ctx, `SELECT DISTINCT body FROM messages WHERE campaign_id = $1 AND channel = 'sms'`, key)
 	if err != nil {
-		return counts, 0, fmt.Errorf("read longest SMS: %w", err)
+		return counts, 0, fmt.Errorf("read SMS text: %w", err)
 	}
-	smsParts, _ = content.SMSParts(longest)
+	var body string
+	if _, err := pgx.ForEachRow(rows, []any{&body}, func() error {
+		parts, _ := content.SMSParts(body)
+		smsParts = max(smsParts, parts)
+		return nil
+	}); err != nil {
+		return counts, 0, fmt.Errorf("read SMS text: %w", err)
+	}
 	return counts, smsParts, nil
 }
 
@@ -173,7 +159,69 @@ func (f facts) problems(c Campaign) []content.Problem {
 		return []content.Problem{{Field: "audience", Code: "nobody_reachable",
 			Message: "Bu hedef kitlede açık kanallardan mesaj alabilecek kimse yok. Koşulları ya da kanalları değiştirin."}}
 	}
-	return content.Validate(c.Draft, c.Channels, f.longest)
+	var problems []content.Problem
+	for _, ch := range channel.All {
+		if !slices.Contains(c.Channels, ch) {
+			continue
+		}
+		if len(f.people[ch]) == 0 {
+			problems = append(problems, withoutPeople(c.Draft, ch)...)
+			continue
+		}
+		problems = append(problems, content.Validate(c.Draft, []channel.Channel{ch}, f.longest)...)
+	}
+	return problems
+}
+
+// withoutPeople checks the text of a channel that reaches nobody. A length that
+// depends on the person is left out, because there is no person to be true for.
+func withoutPeople(d content.Draft, ch channel.Channel) []content.Problem {
+	text := map[string]string{"sms_body": d.SMSBody, "email_subject": d.EmailSubject, "email_body": d.EmailBody}
+	values := map[string]content.Values{"sms_body": anyone, "email_subject": anyone, "email_body": anyone}
+	return slices.DeleteFunc(content.Validate(d, []channel.Channel{ch}, values), func(p content.Problem) bool {
+		return p.Code == "too_long" && content.HasVariables(text[p.Field])
+	})
+}
+
+// samples shows the recipients with the lowest IDs, whichever channel they are
+// reached by.
+func (f facts) samples(d content.Draft) []Sample {
+	found := map[int64]Sample{}
+	for ch, people := range f.people {
+		// The lists are in order of ID, so nobody further down can be among the first.
+		for _, p := range people[:min(len(people), maxSamples)] {
+			sample := found[p.UserID]
+			sample.FirstName, sample.City = p.FirstName, p.City
+			switch ch {
+			case channel.SMS:
+				sample.SMSBody = content.Render(d.SMSBody, values(p))
+			case channel.Email:
+				sample.EmailSubject = content.Render(d.EmailSubject, values(p))
+				sample.EmailBody = content.Render(d.EmailBody, values(p))
+			}
+			found[p.UserID] = sample
+		}
+	}
+	ids := slices.Sorted(maps.Keys(found))
+	var list []Sample
+	for _, id := range ids[:min(len(ids), maxSamples)] {
+		list = append(list, found[id])
+	}
+	return list
+}
+
+// smsParts is the most SMS that the message of one person takes. That need not
+// be the longest one: a letter outside GSM-7 cuts a part from 160 characters to 70.
+func (f facts) smsParts(body string) int {
+	most := 0
+	for _, p := range f.people[channel.SMS] {
+		parts, _ := content.SMSParts(content.Render(body, values(p)))
+		most = max(most, parts)
+		if !content.HasVariables(body) {
+			break // the same for everyone
+		}
+	}
+	return most
 }
 
 // confirmations lists what the marketer has to agree to. Our code finds these,

@@ -210,8 +210,9 @@ func (s *Service) write(ctx context.Context, id string, revision int, set string
 	if err != nil {
 		return Campaign{}, err
 	}
+	// bigint, because a request can hold a number that the column can't.
 	c, err := scan(s.Pool.QueryRow(ctx, `UPDATE campaigns SET `+set+`, revision = revision + 1
-		WHERE id = $1 AND revision = $2 AND status = 'draft'
+		WHERE id = $1 AND revision = $2::bigint AND status = 'draft'
 		RETURNING `+columns, append([]any{key, revision}, args...)...))
 	if errors.Is(err, pgx.ErrNoRows) {
 		if _, err := s.Get(ctx, id); err != nil {
@@ -278,7 +279,7 @@ func (in *input) refuse(field, code, message string) {
 
 func (in *input) brief(brief string) string {
 	brief = content.Normalize(brief)
-	if brief == "" {
+	if blank(brief) {
 		in.refuse("brief", "empty", "Kampanya isteği boş. Kime, ne göndermek istediğinizi yazın.")
 	}
 	in.limit("brief", brief, content.MaxBrief)
@@ -305,6 +306,17 @@ func (in *input) limit(field, text string, limit int) {
 			Message: fmt.Sprintf("%d karakter, en fazla %d olabilir.", n, limit)})
 	}
 }
+
+// blank reports whether nothing of the text would show on a screen. content
+// decides that, so that a brief and a message follow the same rule.
+func blank(text string) bool {
+	problems := content.Validate(content.Draft{SMSBody: text}, []channel.Channel{channel.SMS},
+		map[string]content.Values{"sms_body": anyone})
+	return slices.ContainsFunc(problems, func(p content.Problem) bool { return p.Code == "empty" })
+}
+
+// anyone takes the place of a person when only the text itself is checked.
+var anyone = content.Values{FirstName: "x", City: "x"}
 
 // rule returns the JSON to store.
 func (in *input) rule(rule segment.Rule) []byte {

@@ -272,6 +272,17 @@ func TestPeopleRejectsUnknownChannel(t *testing.T) {
 	}
 }
 
+// A list that is cut short must not look like the whole audience.
+func TestPeopleReportsDatabaseErrors(t *testing.T) {
+	d := consenting(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	people, err := audience.People(ctx, d, rule(), now, channel.SMS)
+	if people != nil || err == nil || !strings.HasPrefix(err.Error(), "select people: ") {
+		t.Errorf("People = %v, %v, want no people and an error", people, err)
+	}
+}
+
 func TestInvalidRulesAreRefused(t *testing.T) {
 	ctx := context.Background()
 	for name, condition := range map[string]segment.Condition{
@@ -294,36 +305,8 @@ func TestInvalidRulesAreRefused(t *testing.T) {
 			refused("Count", "count audience", counts == audience.Counts{}, err)
 			people, err := audience.People(ctx, nil, invalid, now, channel.SMS)
 			refused("People", "select people", people == nil, err)
-			samples, err := audience.Samples(ctx, nil, invalid, now, 3)
-			refused("Samples", "select samples", samples == nil, err)
 			ids, err := audience.IDs(ctx, nil, invalid, now)
 			refused("IDs", "select user IDs", ids == nil, err)
 		})
-	}
-}
-
-func TestSamples(t *testing.T) {
-	d := consenting(t)
-	sms, email := d.person("sms", "İstanbul", ""), d.person("email", "Ankara", "")
-	both, texter := d.person("both", "İstanbul", ""), d.person("texter", "Ankara", "")
-	for _, tt := range []struct {
-		rule segment.Rule
-		n    int
-		want []audience.Person
-	}{
-		{rule(), 2, []audience.Person{sms, email}},
-		{rule(), 10, []audience.Person{sms, email, both, texter}},
-		{inCity("İstanbul"), 10, []audience.Person{sms, both}},
-	} {
-		got, err := audience.Samples(context.Background(), d, tt.rule, now, tt.n)
-		if err != nil || !slices.Equal(got, tt.want) {
-			t.Errorf("%s: Samples(%d) = %+v, %v, want %+v", tt.rule.Describe(), tt.n, got, err, tt.want)
-		}
-	}
-
-	// The database refuses a negative limit.
-	_, err := audience.Samples(context.Background(), d, rule(), now, -1)
-	if err == nil || !strings.HasPrefix(err.Error(), "select samples: ") {
-		t.Errorf("Samples(-1): error %v, want one about selecting samples", err)
 	}
 }

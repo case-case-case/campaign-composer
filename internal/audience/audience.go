@@ -66,9 +66,17 @@ func People(ctx context.Context, q db.Querier, rule segment.Rule, now time.Time,
 	if err != nil {
 		return nil, fmt.Errorf("select people: %w", err)
 	}
-	return people(ctx, q, "select people", `SELECT u.id, u.first_name, u.city, `+recipient+`
+	rows, err := q.Query(ctx, `SELECT u.id, u.first_name, u.city, `+recipient+`
 		FROM users u WHERE `+consented("$1")+` AND `+where+`
-		ORDER BY u.id`, append([]any{ch}, args...))
+		ORDER BY u.id`, append([]any{ch}, args...)...)
+	if err != nil {
+		return nil, fmt.Errorf("select people: %w", err)
+	}
+	list, err := pgx.CollectRows(rows, pgx.RowToStructByPos[Person])
+	if err != nil {
+		return nil, fmt.Errorf("select people: %w", err)
+	}
+	return list, nil
 }
 
 // Longest returns the values of the person for whom text is longest once it is
@@ -100,20 +108,6 @@ func LongestIn(list []Person, text string) content.Values {
 		}
 	}
 	return longest
-}
-
-// Samples returns up to n matching users who have consent for at least one
-// channel, ordered by user ID. Recipient is left empty: a preview needs names
-// and cities only.
-func Samples(ctx context.Context, q db.Querier, rule segment.Rule, now time.Time, n int) ([]Person, error) {
-	where, args, err := condition(rule, now, 2)
-	if err != nil {
-		return nil, fmt.Errorf("select samples: %w", err)
-	}
-	return people(ctx, q, "select samples", `SELECT u.id, u.first_name, u.city, ''
-		FROM users u WHERE EXISTS (SELECT FROM consents c WHERE c.user_id = u.id AND c.granted)
-		AND `+where+`
-		ORDER BY u.id LIMIT $1`, append([]any{n}, args...))
 }
 
 // IDs returns every matching user, with or without consent. It is for evals,
@@ -151,17 +145,4 @@ func condition(rule segment.Rule, now time.Time, firstArg int) (string, []any, e
 // consented is true when the user has agreed to the channel. No row means no.
 func consented(channelArg string) string {
 	return "EXISTS (SELECT FROM consents c WHERE c.user_id = u.id AND c.channel = " + channelArg + " AND c.granted)"
-}
-
-// people reads Person rows. action says in errors what the caller was doing.
-func people(ctx context.Context, q db.Querier, action, sql string, args []any) ([]Person, error) {
-	rows, err := q.Query(ctx, sql, args...)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", action, err)
-	}
-	found, err := pgx.CollectRows(rows, pgx.RowToStructByPos[Person])
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", action, err)
-	}
-	return found, nil
 }

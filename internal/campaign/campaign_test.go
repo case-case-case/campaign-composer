@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"sync"
@@ -49,8 +50,28 @@ func ptr[T any](v T) *T { return &v }
 
 type fixture struct {
 	*campaign.Service
-	t   *testing.T
-	ctx context.Context
+	t     *testing.T
+	ctx   context.Context
+	clock *clock
+}
+
+// clock starts at now and moves on by a minute each time it is read, so that
+// code which reads it twice gets two different answers.
+type clock struct {
+	mu    sync.Mutex
+	reads int
+}
+
+func (c *clock) read() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.reads++
+	return now.Add(time.Duration(c.reads-1) * time.Minute)
+}
+
+// next is what the clock will say when it is read again.
+func (c *clock) next() time.Time {
+	return now.Add(time.Duration(c.reads) * time.Minute)
 }
 
 // person is a user in İstanbul, unless city says otherwise.
@@ -70,7 +91,8 @@ func setup(t *testing.T, people ...person) fixture {
 	}
 	t.Cleanup(pool.Close)
 
-	f := fixture{&campaign.Service{Pool: pool, Now: func() time.Time { return now }}, t, context.Background()}
+	clock := &clock{}
+	f := fixture{&campaign.Service{Pool: pool, Now: clock.read}, t, context.Background(), clock}
 	for range bystanders {
 		f.add(person{name: "Can", city: "Konya"})
 	}
@@ -271,11 +293,8 @@ func TestList(t *testing.T) {
 	if list, err := f.List(f.ctx); err != nil || list == nil || len(list) != 0 {
 		t.Errorf("without campaigns: %v, %v; want an empty list that isn't nil", list, err)
 	}
-	clock := now
-	f.Now = func() time.Time { return clock }
 	var ids []string
 	for range 101 {
-		clock = clock.Add(time.Second)
 		c := f.ready(inCity("İstanbul"), texts, both...)
 		ids = append(ids, c.ID)
 	}
@@ -299,6 +318,7 @@ func TestStoredTextLimits(t *testing.T) {
 	for _, ok := range []string{
 		strings.Repeat("ş", 2000),
 		" " + strings.Repeat("s\u0327", 2000) + "\n", // 2,000 once normalised
+		"{{city}}",
 	} {
 		if _, err := f.Create(f.ctx, ok); err != nil {
 			t.Errorf("brief of %d bytes: %v", len(ok), err)
@@ -320,6 +340,8 @@ func TestStoredTextLimits(t *testing.T) {
 		{"new blank brief", create(" \n\t\x00"), []string{"brief empty"}},
 		{"brief of 2,001", update(campaign.Edit{Brief: ptr(strings.Repeat("ş", 2001))}), []string{"brief too_long"}},
 		{"blank brief", update(campaign.Edit{Brief: ptr(" ")}), []string{"brief empty"}},
+		{"new invisible brief", create("\u200b \u2060\u3164\u2800"), []string{"brief empty"}},
+		{"invisible brief", update(campaign.Edit{Brief: ptr("\ufeff")}), []string{"brief empty"}},
 		{"all text", update(campaign.Edit{SMSBody: &long, EmailSubject: &long, EmailBody: &long}),
 			[]string{"sms_body too_long", "email_subject too_long", "email_body too_long"}},
 		{"generated text", save(content.Draft{SMSBody: "x", EmailSubject: "x", EmailBody: long}), []string{"email_body too_long"}},
@@ -470,6 +492,42 @@ func TestEditsAtTheSameRevision(t *testing.T) {
 		if c, err = f.SaveMessages(f.ctx, c.ID, got.Revision, texts); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// A revision comes from a request, so it can be a number that no campaign has
+// and that the column couldn't hold.
+func TestImpossibleRevisions(t *testing.T) {
+	f := setup(t, person{name: "Ayşe", accepts: both})
+	c := f.ready(inCity("İstanbul"), texts, both...)
+	before := f.row(c.ID)
+	const unknown = "6f1c1b0e-8f43-4f3a-9d0e-111111111111"
+	for _, revision := range []int{math.MaxInt32 + 1, math.MaxInt, math.MinInt32 - 1, math.MinInt, 0, -1} {
+		for name, write := range map[string]func(id string) error{
+			"Update": func(id string) error {
+				_, err := f.Update(f.ctx, id, revision, campaign.Edit{SMSBody: ptr("x")})
+				return err
+			},
+			"SaveSegment": func(id string) error {
+				_, err := f.SaveSegment(f.ctx, id, revision, inCity("Ankara"), nil, both)
+				return err
+			},
+			"SaveMessages": func(id string) error {
+				_, err := f.SaveMessages(f.ctx, id, revision, content.Draft{})
+				return err
+			},
+			"Approve": func(id string) error { _, err := f.Approve(f.ctx, id, revision, nil); return err },
+		} {
+			if err := write(c.ID); !errors.Is(err, campaign.ErrConflict) {
+				t.Errorf("%s at revision %d: %v, want ErrConflict", name, revision, err)
+			}
+			if err := write(unknown); !errors.Is(err, campaign.ErrNotFound) {
+				t.Errorf("%s of an unknown campaign at revision %d: %v, want ErrNotFound", name, revision, err)
+			}
+		}
+	}
+	if f.row(c.ID) != before {
+		t.Error("the campaign changed")
 	}
 }
 

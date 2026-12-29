@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"campaigncomposer/internal/audience"
 	"campaigncomposer/internal/campaign"
@@ -356,6 +357,69 @@ func TestLastGuard(t *testing.T) {
 	}
 }
 
+// Only the longest text is validated, so a text that is empty for somebody else
+// is found when it is rendered.
+func TestNoBlankMessages(t *testing.T) {
+	f := setup(t, person{name: "Ayşe", accepts: both})
+	noCity := f.add(person{name: "Efe", accepts: both})
+	for _, city := range []string{"", " \u00a0", "\u200b"} {
+		f.exec(`UPDATE users SET city = $2 WHERE id = $1`, noCity, city)
+		for _, tt := range []struct {
+			draft content.Draft
+			want  string
+		}{
+			{content.Draft{SMSBody: "{{city}}", EmailSubject: "Konu", EmailBody: "Metin"}, "sms_body empty"},
+			{content.Draft{SMSBody: "Metin", EmailSubject: " {{city}}\u200b", EmailBody: "Metin"}, "email_subject empty"},
+			{content.Draft{SMSBody: "Metin", EmailSubject: "Konu", EmailBody: "{{city}}\n{{city}}"}, "email_body empty"},
+		} {
+			c := f.ready(segment.Rule{}, tt.draft, both...)
+			_, err := f.Approve(f.ctx, c.ID, c.Revision, []string{"targets_everyone"})
+			e := invalid(t, err)
+			equal(t, "problems", codes(e.Problems), []string{tt.want})
+			if e.Problems[0].Message == "" {
+				t.Error("no message for the marketer")
+			}
+			f.stillDraft(c)
+		}
+	}
+	// One visible character is enough.
+	c := f.ready(segment.Rule{}, content.Draft{SMSBody: "{{city}}!", EmailSubject: "{{city}}!", EmailBody: "{{city}}!"}, both...)
+	if _, err := f.Approve(f.ctx, c.ID, c.Revision, []string{"targets_everyone"}); err != nil {
+		t.Error(err)
+	}
+}
+
+// The audience and the time of the approval belong to the same moment. The cart
+// add is in the window at the first reading of the clock, and not at the next.
+func TestOneMoment(t *testing.T) {
+	f := setup(t)
+	id := f.add(person{name: "Ayşe", accepts: both})
+	rule := segment.Rule{Conditions: []segment.Condition{segment.AbandonedCart{WithinDays: 30}}}
+	c := f.ready(rule, texts, both...)
+	edge := func() {
+		f.exec(`DELETE FROM events`)
+		f.exec(`INSERT INTO events (user_id, type, product_name, amount_try, occurred_at) VALUES ($1, 'cart_add', 'x', 1, $2)`,
+			id, f.clock.next().Add(-30*24*time.Hour))
+	}
+
+	edge()
+	reads := f.clock.reads
+	r := f.review(c)
+	if f.clock.reads != reads+1 || r.Counts != (audience.Counts{Matching: 1, SMS: 1, Email: 1}) || len(r.Samples) != 1 || len(r.Problems) != 0 {
+		t.Errorf("review read the clock %d times: %+v", f.clock.reads-reads, r)
+	}
+
+	edge()
+	reads, moment := f.clock.reads, f.clock.next()
+	got, err := f.Approve(f.ctx, c.ID, c.Revision, nil)
+	if err != nil || got != (campaign.Approval{SMS: 1, Email: 1}) || f.clock.reads != reads+1 {
+		t.Errorf("approval read the clock %d times: %+v, %v", f.clock.reads-reads, got, err)
+	}
+	if c, err = f.Get(f.ctx, c.ID); err != nil || c.ApprovedAt == nil || !c.ApprovedAt.Equal(moment) {
+		t.Errorf("approved at %v, want %v; %v", c.ApprovedAt, moment, err)
+	}
+}
+
 // The marketer reads the name, a log must not have it.
 func TestErrorHasNoNames(t *testing.T) {
 	f := setup(t, person{name: "Abdurrahman", city: "Diyarbakır", accepts: both})
@@ -403,7 +467,10 @@ func TestSeededSampleCampaign(t *testing.T) {
 	}
 
 	// Exactly the matching people with consent, each once on each channel.
-	matching, err := audience.IDs(f.ctx, f.Pool, rule, now)
+	if c, err = f.Get(f.ctx, c.ID); err != nil {
+		t.Fatal(err)
+	}
+	matching, err := audience.IDs(f.ctx, f.Pool, rule, *c.ApprovedAt)
 	if err != nil {
 		t.Fatal(err)
 	}
