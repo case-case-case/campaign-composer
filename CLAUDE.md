@@ -16,6 +16,7 @@
 - `internal/segment`: the city list and segment rules (strict parsing, validation, Turkish descriptions, the SQL for a rule)
 - `internal/audience`: counts and selects the people a rule reaches, and finds who makes a text longest
 - `internal/content`: message rules (variables, length limits, SMS parts, links the brief does not have)
+- `internal/ratelimit`: send slots and pauses for each channel, shared by all workers through `send_slots`
 - `internal/testdb`: a separate database for each test
 - `migrations/`: goose SQL files, embedded in the binaries
 - `web/embed.go`: embeds `web/dist`

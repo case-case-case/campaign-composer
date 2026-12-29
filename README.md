@@ -1,6 +1,6 @@
 # Smart Campaign Composer
 
-A marketer will write a campaign request in Turkish, review the audience and SMS and email text that Claude proposes, and approve it for sending. So far there are the database schema, the Compose stack, health checks, seed data, the audience rules, the message rules and a mock SMS and email provider.
+A marketer will write a campaign request in Turkish, review the audience and SMS and email text that Claude proposes, and approve it for sending. So far there are the database schema, the Compose stack, health checks, seed data, the audience rules, the message rules, the rate limiter and a mock SMS and email provider.
 
 ## Setup
 
@@ -51,5 +51,5 @@ Not built yet:
 
 - Claude integration and writing the message text
 - campaign approval
-- sending: workers and rate limit
+- sending: the queue and the workers (the rate limiter exists, but nothing uses it yet)
 - web interface

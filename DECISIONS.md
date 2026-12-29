@@ -2,7 +2,7 @@
 
 ## 1. PostgreSQL only, no Redis
 
-**Decision:** one PostgreSQL database holds the application data, and will also hold the send queue and the rate limiter.
+**Decision:** one PostgreSQL database holds the application data and the state of the rate limiter, and will also hold the send queue.
 
 **Alternatives:** PostgreSQL with Redis for the queue and limiter; Kafka with separate services.
 
@@ -69,3 +69,15 @@
 **Why:** a variable and its value differ in length, so a 150-character template can pass 160 once a name is filled in. The longest name and the longest city may belong to different people, so adding them can reject a text that fits everyone. A real case can also be named in the error, so the marketer sees why.
 
 **Cost:** each text with a variable loads the whole audience and renders it once. The error message holds a customer's first name, so it must stay out of logs and out of anything sent to Claude; the length and the limit are separate fields for that.
+
+## 8. Spaced send slots that expire, not a token bucket
+
+**Decision:** each channel has one row with the time of its next free slot, and `internal/ratelimit` takes one slot per message with a single `UPDATE`. Slots are 12 ms apart, and a slot expires 50 ms after its time. Time in which nobody sends isn't saved up. Nothing uses the slots yet: the worker isn't built, and it will have to check the expiry just before each request.
+
+**Alternatives:** a token bucket; 10 ms between slots; slots that don't expire.
+
+**Why:** the limit is 100 requests arriving at the provider in any one second. A full token bucket lets 100 out at once and refills during the same second, so nearly 200 can arrive. Slots that don't expire have a similar problem: a worker that stalls could send everything it missed together.
+
+101 requests have 100 gaps between them. At 12 ms that is 1,200 ms. If the first request is 50 ms late and the last is on time, they are still 1,150 ms apart, which leaves 150 ms for differences in how long requests take to arrive. At 10 ms the gaps are exactly 1,000 ms, so any lateness at all puts 101 requests inside one second.
+
+**Cost:** about 83 messages per second on each channel instead of 100. If travel times differ by more than 150 ms, the provider can still refuse a request. The slots follow the database server's clock, so if that clock is set forward, new slots can overlap with ones already handed out for a few seconds.
