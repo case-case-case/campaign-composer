@@ -2,7 +2,7 @@
 
 ## 1. PostgreSQL only, no Redis
 
-**Decision:** one PostgreSQL database holds the application data and the state of the rate limiter, and will also hold the send queue.
+**Decision:** one PostgreSQL database holds the application data, the state of the rate limiter and the send queue.
 
 **Alternatives:** PostgreSQL with Redis for the queue and limiter; Kafka with separate services.
 
@@ -113,3 +113,15 @@ The data can change after the review. Someone with a longer name may have joined
 **Why:** a rule that names every city, or asks for "at most" a very high amount, has conditions and still reaches everyone. Counting people catches every such rule, including kinds of condition that are added later.
 
 **Cost:** half is a judgement, not a measurement; it is one constant, `everyoneShare`. The count includes people who accept no channel, so the question can name more people than will get a message.
+
+## 12. Messages are leased, and end as `unknown` when we can't tell
+
+**Decision:** the rows of the `messages` table are the queue. A worker will claim messages for 60 seconds at a time and get a new token for each one. Recording a result needs that token. The last check before a request also counts the attempt and renews the lease. A message that we give up on ends as `unknown` if any of its attempts may have been accepted, and only otherwise as `failed` or `skipped`. One piece of SQL in `internal/queue` decides that. The worker isn't built yet, so nothing is sent.
+
+**Alternatives:** keep a transaction open while sending; claim a message for good; end as `failed` whenever the last attempt failed.
+
+**Why:** if a worker crashes, its lease runs out and another worker goes on. The attempt was already counted and has no answer, so it still counts as possibly accepted. An open transaction would lose that count in a crash, and would keep a connection busy during every request. A worker that wakes up after another one has claimed its message has an old token, so it can't start another attempt or overwrite the result.
+
+`failed` says that the provider took none of the attempts. After a timeout or a crash we don't know that, even if a later attempt is refused. Calling it `failed` could lead someone to send it again to a person who already has it.
+
+**Cost:** the messages of a crashed worker wait for up to 60 seconds. Somebody has to look into `unknown` messages, because the app can't. The lease can't stop a request: a worker that freezes between the last check and the request, and wakes up after the lease has run out, can still send while another worker sends too. Then only the provider's idempotency key prevents a second delivery. The same is true if the database server's clock is set forward by about a minute.

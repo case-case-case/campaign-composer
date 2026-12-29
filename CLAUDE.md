@@ -19,7 +19,8 @@
 - `internal/campaign`: drafts and edits by revision, the review of a draft (problems, confirmations, samples), and the approval that creates the messages
 - `internal/ratelimit`: send slots and pauses for each channel, shared by all workers through `send_slots`
 - `internal/provider`: client for the SMS and email service: one request for each `Send`, its outcome and `Retry-After`
-- `internal/testdb`: a separate database for each test
+- `internal/queue`: leases messages to workers, checks each attempt and decides the final states
+- `internal/testdb`: a separate database for each test, and campaigns with messages to send
 - `migrations/`: goose SQL files, embedded in the binaries
 - `web/embed.go`: embeds `web/dist`
 - `docs/superpowers/`: design and plan
