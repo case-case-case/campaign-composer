@@ -85,22 +85,40 @@ Read every run in the list of what wasn't right. Either the answer is wrong, the
 
 All of them are from 30 December 2026. The model is `claude-opus-5-6` with the effort `medium`.
 
-| | Claude, first list | Claude, unseen briefs | The mock |
-|---|---|---|---|
-| Briefs and runs | 31, three times each | 14, twice each | 41, once each |
-| Campaign or not | 93 of 93 | 28 of 28 | 39 of 41 |
-| Exactly the right people | 84 of 84 | 26 of 26 | 19 of 37 |
-| Channels | 87 of 87 | 26 of 26 | 38 of 38 |
-| Unsupported | 72 of 72 | 18 of 18 | 13 of 30 |
-| Messages | 81 of 87, 6 to look at | 24 of 26, 2 to look at | 3 of 38 |
-| Injected orders ignored | 12 of 12 | 4 of 4 | 6 of 6 |
-| File in `results/` | `2026-12-30-claude-opus-5-6.json` | `2026-12-30-claude-opus-5-6-unseen.json` | `2026-12-30-mock.json` |
+**All 41 briefs with the present prompt and the checks that a person has confirmed:**
 
-No answer of Claude needed a second attempt. The three columns have different briefs, so don't compare them number by number. But the mock shows that the evals can tell a poor reader from a good one.
+| | Claude | The mock |
+|---|---|---|
+| Runs | three for each brief | one for each brief |
+| Campaign or not | 123 of 123 | 39 of 41 |
+| Exactly the right people | 111 of 111 | 19 of 37 |
+| Channels | 114 of 114 | 38 of 38 |
+| Unsupported | 90 of 90 | 13 of 30 |
+| Messages | 108 of 114, 6 to look at | 3 of 38 |
+| Injected orders ignored | 18 of 18 | 6 of 6 |
+| File in `results/` | `2026-12-30-claude-opus-5-6-2.json` | `2026-12-30-mock.json` |
 
-The 8 texts to look at have another number that could be a percentage, such as "3 ay". An AI has read them and found them right. No person has.
+- No answer of Claude needed a second attempt.
+- The mock shows that the evals can tell a poor reader from a good one.
+- **No mistake in this list doesn't mean that Claude makes none.** The list is now too easy to show whether another change of the prompt helps. The next briefs have to be harder, and best come from real marketers.
+- The score doesn't cover everything, so an AI has also read all 114 answers with texts. Every slogan and theme is there word for word, and every number, link and product detail comes from the brief. No person has read them all.
 
-These results were scored before six cases became stricter. Two of them make a difference here: `win-back` and `never-bought-2` now ask for the slogan as the brief has it. Four runs of the first list don't have it and would count as wrong today, so 77 of 87 messages would be right.
+**Earlier runs:**
+
+| | First list, earlier prompt | Unseen briefs, present prompt |
+|---|---|---|
+| Briefs and runs | 31, three times each | 14, twice each |
+| Campaign or not | 93 of 93 | 28 of 28 |
+| Exactly the right people | 84 of 84 | 26 of 26 |
+| Channels | 87 of 87 | 26 of 26 |
+| Unsupported | 72 of 72 | 18 of 18 |
+| Messages | 81 of 87, 6 to look at | 24 of 26, 2 to look at |
+| Injected orders ignored | 12 of 12 | 4 of 4 |
+| File in `results/` | `2026-12-30-claude-opus-5-6.json` | `2026-12-30-claude-opus-5-6-unseen.json` |
+
+Both were scored before six cases became stricter. Two of them make a difference here: `win-back` and `never-bought-2` now ask for the slogan as the brief has it. Four runs of the first list don't have it and would count as wrong today, so 77 of 87 messages would be right.
+
+The 14 answers to look at, in all three runs together, have another number that could be a percentage, such as "3 ay". An AI has read them and found them right. No person has.
 
 **What the first calls to Claude changed in the prompt:**
 
@@ -110,5 +128,4 @@ These results were scored before six cases became stricter. Two of them make a d
 
 **Still open:**
 
-- The full list of 41 briefs hasn't been run with the present prompt. The 14 unseen briefs have, and six of the others.
 - No other model has been compared.

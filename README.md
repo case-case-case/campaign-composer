@@ -112,15 +112,16 @@ The evals compare the people whom a rule selects with the people we expect. The 
 
 | | Requests | Exactly the right people | Texts counted as right |
 |---|---|---|---|
-| Claude, first list | 31, three times each | 84 of 84 | 81 of 87, the other 6 for a person to look at |
-| Claude, unseen requests | 14, twice each | 26 of 26 | 24 of 26, the other 2 for a person to look at |
-| The mock | 41, once each | 19 of 37 | 3 of 38 |
+| **Claude, the whole list with the present prompt** | 41, three times each | 111 of 111 | 108 of 114, the other 6 for a person to look at |
+| The mock, the same list | 41, once each | 19 of 37 | 3 of 38 |
+| Claude, before that: first list, earlier prompt | 31, three times each | 84 of 84 | 81 of 87, the other 6 for a person to look at |
+| Claude, before that: unseen requests | 14, twice each | 26 of 26 | 24 of 26, the other 2 for a person to look at |
 
 What these numbers don't show:
 
 - **An AI drafted the requests, the expected answers and the prompt.** A person has confirmed all 41 answers, but saw an AI's judgement of each request first. The unseen requests are from an AI agent that knew neither the prompt nor the first list.
-- **The scoring misses mistakes.** In 4 of the 81 Claude had changed a slogan. Only reading them showed it, and the prompt now has a rule for it.
-- **The list has 41 requests now** and hasn't been run as a whole with the present prompt.
+- **The scoring misses mistakes.** In 4 of the 81 Claude had changed a slogan. Only reading them showed it. The prompt has a rule for it now, and in the last run every slogan stayed as it was.
+- **No mistake in this list doesn't mean that Claude makes none.** The list is now too easy to show whether another change of the prompt helps. Harder requests from real marketers would.
 
 With a key, `make eval` only prints how many calls it would make. `make eval EVAL_CONFIRM=yes` makes them, for about 2.80 USD. [evals/README.md](evals/README.md) explains the scores.
 
