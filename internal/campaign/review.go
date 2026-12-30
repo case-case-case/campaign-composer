@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 
@@ -34,6 +35,10 @@ type Review struct {
 	Confirmations []Confirmation    `json:"confirmations"`
 	Samples       []Sample          `json:"samples"`
 	SMSParts      int               `json:"sms_parts"` // the most that one person's SMS takes
+	// Lengths says, by field, how long the longest text gets. A draft has them for
+	// its enabled channels. Without anyone to write to, a text that depends on the
+	// person has none.
+	Lengths map[string]int `json:"lengths"`
 }
 
 // Confirmation is something the marketer has to agree to before the approval.
@@ -55,7 +60,7 @@ type Sample struct {
 // Review checks a draft against the people it would reach now. For an approved
 // campaign it reports what was approved.
 func (s *Service) Review(ctx context.Context, c Campaign) (Review, error) {
-	r := Review{Description: []string{}, Problems: []content.Problem{}, Confirmations: []Confirmation{}, Samples: []Sample{}}
+	r := Review{Description: []string{}, Problems: []content.Problem{}, Confirmations: []Confirmation{}, Samples: []Sample{}, Lengths: map[string]int{}}
 	if c.Rule != nil {
 		r.Description = c.Rule.Describe()
 	}
@@ -81,6 +86,7 @@ func (s *Service) reviewDraft(ctx context.Context, c Campaign, r *Review) error 
 	r.Confirmations = append(r.Confirmations, f.confirmations(c)...)
 	r.Samples = append(r.Samples, f.samples(c.Draft)...)
 	r.SMSParts = f.smsParts(c.Draft.SMSBody)
+	r.Lengths = f.lengths(c)
 	return nil
 }
 
@@ -182,9 +188,59 @@ func (f facts) textProblems(c Campaign) []content.Problem {
 			problems = append(problems, withoutPeople(c.Draft, ch)...)
 			continue
 		}
-		problems = append(problems, content.Validate(c.Draft, []channel.Channel{ch}, f.longest)...)
+		found := content.Validate(c.Draft, []channel.Channel{ch}, f.longest)
+		problems = append(append(problems, found...), blankForSome(c.Draft, ch, f.people[ch], found)...)
 	}
 	return problems
+}
+
+// blankForSome finds the texts that leave nothing for somebody. Validation has
+// only seen the longest one: "{{city}}" alone is blank for a person without a
+// city. found has the texts that are blank for everyone.
+func blankForSome(d content.Draft, ch channel.Channel, people []audience.Person, found []content.Problem) []content.Problem {
+	var problems []content.Problem
+	for _, t := range textsOf(d, ch) {
+		if content.HasOwnText(t.text) || slices.ContainsFunc(found, func(p content.Problem) bool {
+			return p.Field == t.field && p.Code == "empty"
+		}) {
+			continue
+		}
+		if slices.ContainsFunc(people, func(p audience.Person) bool { return blank(content.Render(t.text, values(p))) }) {
+			problems = append(problems, blankProblem(t.field))
+		}
+	}
+	return problems
+}
+
+func blankProblem(field string) content.Problem {
+	return content.Problem{Field: field, Code: "empty",
+		Message: "Bu metin bazı kişiler için boş kalıyor. Alanların yanına başka sözcükler de yazın."}
+}
+
+// fieldText is one text of a draft, with the name that problems use for it.
+type fieldText struct{ field, text string }
+
+func textsOf(d content.Draft, ch channel.Channel) []fieldText {
+	if ch == channel.SMS {
+		return []fieldText{{"sms_body", d.SMSBody}}
+	}
+	return []fieldText{{"email_subject", d.EmailSubject}, {"email_body", d.EmailBody}}
+}
+
+// lengths measures each text for the person who makes it longest.
+func (f facts) lengths(c Campaign) map[string]int {
+	lengths := map[string]int{}
+	if c.Rule == nil {
+		return lengths
+	}
+	for _, ch := range c.Channels {
+		for _, t := range textsOf(c.Draft, ch) {
+			if len(f.people[ch]) > 0 || !content.HasVariables(t.text) {
+				lengths[t.field] = utf8.RuneCountInString(content.Render(t.text, f.longest[t.field]))
+			}
+		}
+	}
+	return lengths
 }
 
 // withoutPeople checks the text of a channel that reaches nobody. A length that
@@ -244,8 +300,8 @@ func (f facts) confirmations(c Campaign) []Confirmation {
 	var list []Confirmation
 	if c.Rule != nil && f.isEveryone(*c.Rule) {
 		list = append(list, Confirmation{"targets_everyone", fmt.Sprintf(
-			"Hedef kitle çok geniş: %d kişi, tüm kullanıcılara oranı %%%d. Kitlenin doğru olduğunu onaylayın.",
-			f.counts.Matching, f.counts.Matching*100/max(f.users, 1))})
+			"Hedef kitle çok geniş: %s kişi, tüm kullanıcılara oranı %%%d. Kitlenin doğru olduğunu onaylayın.",
+			segment.Thousands(f.counts.Matching), f.counts.Matching*100/max(f.users, 1))})
 	}
 	if urls := content.ForeignURLs(c.Brief, c.Draft, c.Channels); len(urls) > 0 {
 		list = append(list, Confirmation{"foreign_urls",

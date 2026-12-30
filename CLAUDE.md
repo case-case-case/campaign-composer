@@ -23,7 +23,7 @@
 - `internal/segment`: the city list and segment rules (strict parsing, validation, Turkish descriptions, the SQL for a rule)
 - `internal/audience`: counts and selects the people a rule reaches, and finds who makes a text longest
 - `internal/content`: message rules (variables, length limits, SMS parts, links the brief does not have)
-- `internal/campaign`: drafts and edits by revision, the review of a draft (problems, confirmations, samples), and the approval that creates the messages
+- `internal/campaign`: drafts and edits by revision, the review of a draft (problems, confirmations, samples, lengths), and the approval that creates the messages
 - `internal/strictjson`: reads JSON objects from outside by exact names, without repeats
 - `internal/llm`: the model interface and its errors, the Claude client with its prompts and schemas, the reader that streams text out of partial JSON, and the mock model
 - `internal/generate`: turns a brief into a saved draft: two model calls, the checks of their answers, one second attempt, progress events

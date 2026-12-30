@@ -40,7 +40,7 @@ func (p PurchaseCount) Describe() string {
 }
 
 func (t TotalSpent) Describe() string {
-	return fmt.Sprintf("%s %s %s TL harcadı", lastDays(t.WithinDays), bound(t.Op), thousands(t.AmountTRY)) + withNonBuyers(t.Op)
+	return fmt.Sprintf("%s %s %s TL harcadı", lastDays(t.WithinDays), bound(t.Op), Thousands(t.AmountTRY)) + withNonBuyers(t.Op)
 }
 
 func (s SignedUp) Describe() string {
@@ -77,8 +77,8 @@ func list(names []string, conjunction string) string {
 	return strings.Join(names[:last], ", ") + " " + conjunction + " " + names[last]
 }
 
-// thousands writes a number that isn't negative with a dot between thousands.
-func thousands(n int) string {
+// Thousands writes a number that isn't negative with a dot between thousands.
+func Thousands(n int) string {
 	s := strconv.Itoa(n)
 	for i := len(s) - 3; i > 0; i -= 3 {
 		s = s[:i] + "." + s[i:]

@@ -587,12 +587,12 @@ func TestJSON(t *testing.T) {
 		`"revision":1,"status":"draft","created_at":"2026-12-30T12:00:00Z","approved_at":null}`, c.ID, emptyDraft))
 	check(f.review(c), `{"counts":{"matching":0,"sms":0,"email":0},"description":[],"problems":[{"field":"audience",`+
 		`"code":"no_audience","message":"Hedef kitle henüz belli değil. Önce hedef kitleyi oluşturun."}],`+
-		`"confirmations":[],"samples":[],"sms_parts":0}`)
+		`"confirmations":[],"samples":[],"sms_parts":0,"lengths":{}}`)
 
 	c = f.ready(inCity("İstanbul"), content.Draft{SMSBody: "Selam", EmailSubject: "Konu", EmailBody: "Metin"}, both...)
 	check(c.Rule, `{"conditions":[{"kind":"city","op":"in","values":["İstanbul"]}]}`)
 	check(f.review(c), `{"counts":{"matching":1,"sms":1,"email":1},"description":["Şehir: İstanbul"],"problems":[],`+
-		`"confirmations":[],"samples":[{"first_name":"Ayşe","city":"İstanbul","sms_body":"Selam","email_subject":"Konu","email_body":"Metin"}],"sms_parts":1}`)
+		`"confirmations":[],"samples":[{"first_name":"Ayşe","city":"İstanbul","sms_body":"Selam","email_subject":"Konu","email_body":"Metin"}],"sms_parts":1,"lengths":{"email_body":5,"email_subject":4,"sms_body":5}}`)
 	check(campaign.Confirmation{Key: "k", Message: "m"}, `{"key":"k","message":"m"}`)
 
 	approval, err := f.Approve(f.ctx, c.ID, c.Revision, nil)
@@ -604,5 +604,5 @@ func TestJSON(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(f.review(c), `{"counts":{"matching":1,"sms":1,"email":1},"description":["Şehir: İstanbul"],"problems":[],`+
-		`"confirmations":[],"samples":[],"sms_parts":1}`)
+		`"confirmations":[],"samples":[],"sms_parts":1,"lengths":{}}`)
 }

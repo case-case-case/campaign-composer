@@ -108,13 +108,10 @@ func messages(campaign pgtype.UUID, d content.Draft, ch channel.Channel, people 
 	rows := make([][]any, len(people))
 	for i, p := range people {
 		subject, body := content.Render(subject, values(p)), content.Render(body, values(p))
-		// Validation saw only the longest text. For somebody without a city,
-		// "{{city}}" alone leaves nothing.
+		// The checks have refused both of these already, unless they have a mistake.
 		if field := blankField(ch, subject, body); field != "" {
-			return nil, &InvalidError{Problems: []content.Problem{{Field: field, Code: "empty",
-				Message: "Bu metin bazı kişiler için boş kalıyor. Alanların yanına başka sözcükler de yazın."}}}
+			return nil, &InvalidError{Problems: []content.Problem{blankProblem(field)}}
 		}
-		// Validation has refused this already, unless it has a mistake.
 		if utf8.RuneCountInString(subject) > content.MaxEmailSubject || utf8.RuneCountInString(body) > limit {
 			return nil, fmt.Errorf("the %s message for user %d is over the limit", ch, p.UserID)
 		}

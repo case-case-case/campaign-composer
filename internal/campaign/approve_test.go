@@ -355,10 +355,18 @@ func TestLastGuard(t *testing.T) {
 	if _, err := campaign.Messages(d, channel.Email, []audience.Person{long}); err == nil {
 		t.Error("an email body over the limit was accepted")
 	}
+	for ch, d := range map[channel.Channel]content.Draft{
+		channel.SMS:   {SMSBody: "{{city}}"},
+		channel.Email: {EmailSubject: "{{city}}", EmailBody: "Metin"},
+	} {
+		if _, err := campaign.Messages(d, ch, []audience.Person{short}); err == nil {
+			t.Errorf("%s without any text was accepted", ch)
+		}
+	}
 }
 
-// Only the longest text is validated, so a text that is empty for somebody else
-// is found when it is rendered.
+// A text that is empty for somebody is refused, although the longest one is fine,
+// and the review says the same before.
 func TestNoBlankMessages(t *testing.T) {
 	f := setup(t, person{name: "Ayşe", accepts: both})
 	noCity := f.add(person{name: "Efe", accepts: both})
@@ -373,11 +381,15 @@ func TestNoBlankMessages(t *testing.T) {
 			{content.Draft{SMSBody: "Metin", EmailSubject: "Konu", EmailBody: "{{city}}\n{{city}}"}, "email_body empty"},
 		} {
 			c := f.ready(segment.Rule{}, tt.draft, both...)
+			review := f.review(c)
 			_, err := f.Approve(f.ctx, c.ID, c.Revision, []string{"targets_everyone"})
 			e := invalid(t, err)
 			equal(t, "problems", codes(e.Problems), []string{tt.want})
 			if e.Problems[0].Message == "" {
 				t.Error("no message for the marketer")
+			}
+			if !slices.Equal(review.Problems, e.Problems) {
+				t.Errorf("the review said %+v, the approval %+v", review.Problems, e.Problems)
 			}
 			f.stillDraft(c)
 		}

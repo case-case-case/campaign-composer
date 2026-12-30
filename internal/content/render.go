@@ -69,6 +69,12 @@ func HasVariables(text string) bool {
 	return strings.Contains(text, firstNameVar) || strings.Contains(text, cityVar)
 }
 
+// HasOwnText reports whether something of the text shows on a screen, whatever
+// its variables stand for.
+func HasOwnText(text string) bool {
+	return !IsBlank(strings.NewReplacer(firstNameVar, "", cityVar, "").Replace(text))
+}
+
 // clean puts a value on one line, so that a name can't break an email subject.
 func clean(value string) string {
 	return strings.Join(strings.FieldsFunc(value, func(r rune) bool {
