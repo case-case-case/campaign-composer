@@ -3,6 +3,8 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -28,6 +30,27 @@ func TestRoutes(t *testing.T) {
 		if rec.Code != want.status || !strings.Contains(rec.Body.String(), want.text) {
 			t.Errorf("GET %s = %d %s", path, rec.Code, rec.Body)
 		}
+	}
+}
+
+// Claim: the client for Claude isn't part of the worker program. The worker never
+// asks a model, so one import too many is all that could bring it in.
+func TestWorkerHasNoModelClient(t *testing.T) {
+	// The imports of tests aren't in this list. Git isn't needed for it, and may
+	// refuse a folder that belongs to somebody else, as in a container.
+	out, err := exec.Command("go", "list", "-buildvcs=false", "-deps", ".").CombinedOutput()
+	if err != nil {
+		t.Fatalf("go list: %v: %s", err, out)
+	}
+	packages := strings.Fields(string(out))
+	if !slices.Contains(packages, "campaigncomposer/internal/worker") {
+		t.Fatalf("these aren't the packages of the worker: %q", packages)
+	}
+	unwanted := slices.DeleteFunc(packages, func(name string) bool {
+		return !strings.HasPrefix(name, "github.com/anthropics/") && name != "campaigncomposer/internal/llm"
+	})
+	if len(unwanted) > 0 {
+		t.Errorf("the worker contains %q", unwanted)
 	}
 }
 

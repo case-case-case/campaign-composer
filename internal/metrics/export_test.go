@@ -7,4 +7,6 @@ import (
 )
 
 // NewAPIWithAge is NewAPI with another limit for the age of the numbers.
-func NewAPIWithAge(pool *pgxpool.Pool, maxAge time.Duration) *API { return newAPI(pool, maxAge) }
+func NewAPIWithAge(pool *pgxpool.Pool, calls, results []string, maxAge time.Duration) *API {
+	return newAPI(pool, calls, results, maxAge)
+}

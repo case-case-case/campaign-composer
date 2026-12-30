@@ -62,7 +62,7 @@ func newAPI(deps Deps) *api {
 		deps.Stopping = context.Background()
 	}
 	campaigns := &campaign.Service{Pool: deps.Pool, Now: time.Now}
-	numbers := metrics.NewAPI(deps.Pool)
+	numbers := metrics.NewAPI(deps.Pool, generate.Calls, generate.Results)
 	return &api{
 		Deps:      deps,
 		campaigns: campaigns,

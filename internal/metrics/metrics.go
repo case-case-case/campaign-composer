@@ -15,7 +15,6 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
 	"campaigncomposer/internal/channel"
-	"campaigncomposer/internal/generate"
 	"campaigncomposer/internal/provider"
 	"campaigncomposer/internal/tracking"
 )
@@ -35,15 +34,23 @@ type API struct {
 
 // NewAPI returns the metrics of the api. Only the api exports the numbers from
 // the database: two workers would report them twice.
-func NewAPI(pool *pgxpool.Pool) *API { return newAPI(pool, maxAge) }
+//
+// calls and results are all that Call can be told, from internal/generate. This
+// package doesn't import it, because the client for Claude would come with it into
+// the worker.
+func NewAPI(pool *pgxpool.Pool, calls, results []string) *API {
+	return newAPI(pool, calls, results, maxAge)
+}
 
-func newAPI(pool *pgxpool.Pool, maxAge time.Duration) *API {
+func newAPI(pool *pgxpool.Pool, calls, results []string, maxAge time.Duration) *API {
 	m := &API{registry: prometheus.NewRegistry(), calls: prometheus.NewCounterVec(prometheus.CounterOpts{
-		Name: "llm_calls_total", Help: "Model calls by how they ended. A second attempt is a call of its own.",
+		Name: "llm_calls_total",
+		Help: "Model calls by how they ended. A second attempt is a call of its own. " +
+			"If its text is saved although it still has problems, it counts as ok.",
 	}, []string{"call", "result"})}
 	// Everything starts at 0, because a missing number can't be told from a new one.
-	for _, call := range generate.Calls {
-		for _, result := range generate.Results {
+	for _, call := range calls {
+		for _, result := range results {
 			m.calls.WithLabelValues(call, result)
 		}
 	}

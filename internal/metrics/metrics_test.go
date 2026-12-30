@@ -26,6 +26,12 @@ import (
 
 var ctx = context.Background()
 
+// Some of what internal/generate reports.
+var (
+	calls   = []string{"segment", "messages"}
+	results = []string{"ok", "not_a_campaign", "unavailable"}
+)
+
 // scrape returns the numbers by name with labels.
 func scrape(t *testing.T, h http.Handler) map[string]float64 {
 	t.Helper()
@@ -57,13 +63,13 @@ func exec(t *testing.T, pool *pgxpool.Pool, sql string, args ...any) {
 	}
 }
 
-// Claim: the metrics have the names, labels and values that the README promises,
-// and a number that is still 0 is there too.
+// Claim: the metrics have the names, labels and values that docs/details.md
+// promises, and a number that is still 0 is there too.
 func TestMetrics(t *testing.T) {
 	pool := testdb.New(t)
-	m := metrics.NewAPIWithAge(pool, 0)
+	m := metrics.NewAPIWithAge(pool, calls, results, 0)
 	empty := scrape(t, m.Handler())
-	if want := 2*6 + 1 + 2*7; len(empty) != want {
+	if want := 2*6 + 1 + len(calls)*len(results); len(empty) != want {
 		t.Errorf("%d numbers without any data, want %d: %q", len(empty), want, slices.Sorted(maps.Keys(empty)))
 	}
 	for name, n := range empty {
@@ -165,7 +171,7 @@ func TestDatabaseIsAskedRarely(t *testing.T) {
 	defer pool.Close()
 
 	const maxAge = 300 * time.Millisecond
-	m := metrics.NewAPIWithAge(pool, maxAge)
+	m := metrics.NewAPIWithAge(pool, calls, results, maxAge)
 	const pending = `campaign_messages{channel="sms",state="pending"}`
 	scrape(t, m.Handler())
 	once := queries.n.Load()
@@ -182,8 +188,8 @@ func TestDatabaseIsAskedRarely(t *testing.T) {
 	time.Sleep(maxAge)
 	got := scrape(t, m.Handler())
 	_, stale := got[pending]
-	_, calls := got[`llm_calls_total{call="segment",result="ok"}`]
-	if stale || !calls || !strings.Contains(log.String(), "can't read the metrics") {
+	_, counted := got[`llm_calls_total{call="segment",result="ok"}`]
+	if stale || !counted || !strings.Contains(log.String(), "can't read the metrics") {
 		t.Errorf("without the database: %v, logged %s", got, log.String())
 	}
 }

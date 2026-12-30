@@ -23,6 +23,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"campaigncomposer/internal/channel"
+	"campaigncomposer/internal/generate"
 	"campaigncomposer/internal/httpapi"
 	"campaigncomposer/internal/llm"
 	"campaigncomposer/internal/mockprovider"
@@ -1097,10 +1098,14 @@ func TestMetricsRoute(t *testing.T) {
 	newEvents(t, a.generate(a.create("Ankara'daki müşterilere indirim").Campaign.ID, 1, "all").Body).rest()
 	got := a.call("GET", "/metrics", "")
 	for _, line := range []string{`campaign_messages{channel="sms",state="pending"} 3`,
-		`llm_calls_total{call="segment",result="ok"} 1`, `llm_calls_total{call="messages",result="ok"} 1`, "queue_oldest_due_seconds "} {
+		`llm_calls_total{call="segment",result="ok"} 1`, `llm_calls_total{call="messages",result="ok"} 1`,
+		`llm_calls_total{call="messages",result="cut_off"} 0`, "queue_oldest_due_seconds "} {
 		if !strings.Contains(got.body, "\n"+line) {
 			t.Errorf("no %s in %s", line, got.body)
 		}
+	}
+	if n, want := strings.Count(got.body, "\nllm_calls_total{"), len(generate.Calls)*len(generate.Results); n != want {
+		t.Errorf("%d numbers for the model calls, want %d", n, want)
 	}
 }
 
