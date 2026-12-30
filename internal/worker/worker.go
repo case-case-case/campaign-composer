@@ -17,11 +17,10 @@ import (
 )
 
 const (
-	idleWait   = 250 * time.Millisecond // before looking at the queue or a busy channel again
-	longWait   = time.Second            // longer waits for a channel are split, to notice if it is free earlier
-	errorWait  = time.Second            // after a database error
-	retryWait  = 250 * time.Millisecond // before trying again to record a result
-	queryLimit = 5 * time.Second        // for one call to the database
+	idleWait  = 250 * time.Millisecond // before looking at the queue or a busy channel again
+	longWait  = time.Second            // longer waits for a channel are split, to notice if it has slots earlier
+	errorWait = time.Second            // after a database error
+	retryWait = 250 * time.Millisecond // before trying again to record a result
 
 	// shutdownLimit is for the requests that have started when Run is
 	// cancelled, and for their results. Run promises 10 seconds.
@@ -48,6 +47,8 @@ type Worker struct {
 	// before the result is recorded. It is called from many goroutines.
 	OnResult func(channel.Channel, provider.Outcome, time.Duration)
 
+	queryLimit time.Duration // for one call to the database
+
 	// beforeSend lets a test delay a message between the last check in the
 	// database and the check of its slot.
 	beforeSend func()
@@ -58,6 +59,7 @@ func New(q *queue.Queue, l *ratelimit.Limiter, p *provider.Client, log *slog.Log
 	return &Worker{
 		Queue: q, Limiter: l, Provider: p, Log: log,
 		Batch: 20, MaxInFlight: 64, BackoffBase: time.Second, OutagePause: 5 * time.Second,
+		queryLimit: 5 * time.Second,
 	}
 }
 
@@ -73,11 +75,7 @@ func (w *Worker) Run(ctx context.Context, ch channel.Channel) error {
 	defer stop()
 	defer context.AfterFunc(ctx, func() { time.AfterFunc(shutdownLimit, stop) })()
 
-	r := &run{
-		Worker: w, ch: ch, log: w.Log.With("channel", string(ch)),
-		stopping: ctx, work: work,
-		room: make(chan struct{}, w.MaxInFlight),
-	}
+	r := w.newRun(ctx, work, ch)
 	var sending sync.WaitGroup
 	defer sending.Wait()
 	// Room first: a message that is claimed without room to send it would keep
@@ -108,6 +106,14 @@ type run struct {
 
 	room chan struct{} // one element for each message in hand
 	late lateSlots
+}
+
+func (w *Worker) newRun(stopping, work context.Context, ch channel.Channel) *run {
+	return &run{
+		Worker: w, ch: ch, log: w.Log.With("channel", string(ch)),
+		stopping: stopping, work: work,
+		room: make(chan struct{}, w.MaxInFlight),
+	}
 }
 
 // takeRoom waits for room for a batch. It says no when Run has to stop.
@@ -144,7 +150,7 @@ func (r *run) next() []job {
 	leaseEnds := time.Now().Add(r.Queue.Lease)
 	// Not cancelled by a shutdown: the messages could be claimed already, and
 	// nobody would know their leases to give them back.
-	ctx, cancel := context.WithTimeout(r.work, queryLimit)
+	ctx, cancel := context.WithTimeout(r.work, r.queryLimit)
 	messages, err := r.Queue.Claim(ctx, r.ch, r.Batch)
 	cancel()
 	if err != nil {
@@ -166,7 +172,7 @@ func (r *run) next() []job {
 		for _, j := range jobs {
 			r.release(j, after)
 		}
-		r.waitUntilFree(after)
+		r.waitForSlots(after)
 		return nil
 	}
 	for i := range jobs {
@@ -178,7 +184,7 @@ func (r *run) next() []job {
 // reserve takes n slots. If it can't, it says after which time the messages
 // should be due again.
 func (r *run) reserve(n int) (slots []ratelimit.Slot, after time.Duration) {
-	ctx, cancel := context.WithTimeout(r.stopping, queryLimit)
+	ctx, cancel := context.WithTimeout(r.stopping, r.queryLimit)
 	defer cancel()
 	slots, err := r.Limiter.Reserve(ctx, r.ch, n)
 	if err == nil {
@@ -194,26 +200,27 @@ func (r *run) reserve(n int) (slots []ratelimit.Slot, after time.Duration) {
 	return nil, errorWait
 }
 
-// waitUntilFree waits for a channel that was refused. It looks again on the way,
-// because the channel can become free earlier than expected, or later.
-func (r *run) waitUntilFree(wait time.Duration) {
-	for wait > 0 && sleep(r.stopping, min(max(wait, idleWait), longWait)) {
-		wait = r.busyFor()
-	}
-}
-
-// busyFor is how long the channel is still paused or fully reserved.
-func (r *run) busyFor() time.Duration {
-	ctx, cancel := context.WithTimeout(r.stopping, queryLimit)
-	defer cancel()
-	wait, err := r.Limiter.BusyFor(ctx, r.ch)
-	if err != nil {
-		if r.stopping.Err() == nil {
-			r.log.Error("can't see whether the channel is free", "error", err)
+// waitForSlots waits after a refusal, as long as the channel would refuse again.
+// It doesn't wait until nothing is reserved: that may not happen while other
+// workers are busy, and they would send everything. It looks again on the way,
+// because a pause can be lifted, or a new one can begin.
+func (r *run) waitForSlots(wait time.Duration) {
+	for sleep(r.stopping, min(max(wait, idleWait), longWait)) {
+		ctx, cancel := context.WithTimeout(r.stopping, r.queryLimit)
+		busy, err := r.Limiter.BusyFor(ctx, r.ch)
+		cancel()
+		switch {
+		case err == nil && busy <= r.Limiter.MaxWait:
+			return
+		case err == nil:
+			wait = busy
+		default:
+			if r.stopping.Err() == nil {
+				r.log.Error("can't see whether the channel has slots", "error", err)
+			}
+			wait = errorWait
 		}
-		return errorWait
 	}
-	return wait
 }
 
 // sleep says whether the whole time has passed. It has not if ctx was cancelled.

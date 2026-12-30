@@ -13,6 +13,10 @@ import (
 
 // handle brings one message from its slot to a recorded result, or gives it
 // back.
+//
+// The grace of the slot covers two answers of the database, the one to Reserve
+// and the one to BeginAttempt. If each takes 25 ms or more, nearly every slot
+// expires, and the channel stands still until the database is faster.
 func (r *run) handle(j job) {
 	for {
 		// Wait doesn't notice a shutdown when the slot has already started. An
@@ -54,7 +58,7 @@ func (r *run) handle(j job) {
 // attempt. Without it, mayStart has already dealt with the message.
 func (r *run) mayStart(j *job) bool {
 	asked := time.Now()
-	ctx, cancel := context.WithTimeout(r.work, queryLimit)
+	ctx, cancel := context.WithTimeout(r.work, r.queryLimit)
 	gate, err := r.Queue.BeginAttempt(ctx, j.Message)
 	cancel()
 	if err != nil {
@@ -148,7 +152,7 @@ func (r *run) pause(j job, d time.Duration, reason string) {
 // repeated safely if only the answer was lost.
 func (r *run) write(j job, change func(context.Context) error) bool {
 	for failed := false; ; failed = true {
-		ctx, cancel := context.WithTimeout(r.work, queryLimit)
+		ctx, cancel := context.WithTimeout(r.work, r.queryLimit)
 		err := change(ctx)
 		cancel()
 		switch {

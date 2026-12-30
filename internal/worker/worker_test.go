@@ -1,6 +1,9 @@
 package worker
 
 import (
+	"context"
+	"errors"
+	"log/slog"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -71,6 +74,47 @@ func TestHoldsAtMostMaxInFlight(t *testing.T) {
 	})
 	if most < 10 || most > 12 {
 		t.Errorf("held up to %d messages, want two batches of 5, and never more than 12", most)
+	}
+}
+
+// Claim: a worker keeps trying to record a result until the lease of the message
+// ends, and not longer, because then somebody else can take the message.
+func TestGivesUpWhenTheLeaseEnds(t *testing.T) {
+	t.Parallel()
+	limited, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	w := New(nil, nil, nil, slog.New(slog.DiscardHandler))
+	r := w.newRun(limited, limited, channel.SMS)
+	const lease = time.Second
+	tries, began := 0, time.Now()
+	recorded := r.write(job{leaseEnds: began.Add(lease)}, func(context.Context) error {
+		tries++
+		return errors.New("no database")
+	})
+	if took := time.Since(began); recorded || tries < 2 || took < lease || limited.Err() != nil {
+		t.Errorf("recorded: %t, after %d tries in %s; want no, after some tries in little more than %s", recorded, tries, took, lease)
+	}
+}
+
+// Claim: the last check renews the lease, so the worker has all of it for the
+// request and for recording the result.
+func TestLastCheckRenewsTheLease(t *testing.T) {
+	t.Parallel()
+	s := newStack(t, mockprovider.Config{})
+	testdb.Campaign(t, s.pool, channel.SMS, 1)
+	w := s.worker()
+	r := w.newRun(ctx, ctx, channel.SMS)
+	jobs := r.next()
+	if len(jobs) != 1 {
+		t.Fatalf("got %d messages, want 1", len(jobs))
+	}
+	j := jobs[0]
+	began := time.Now()
+	if !r.mayStart(&j) {
+		t.Fatal("no permission to send")
+	}
+	if j.leaseEnds.Before(began.Add(w.Queue.Lease)) || j.leaseEnds.After(time.Now().Add(w.Queue.Lease)) {
+		t.Errorf("the lease ends %s after the last check, want %s", j.leaseEnds.Sub(began), w.Queue.Lease)
 	}
 }
 

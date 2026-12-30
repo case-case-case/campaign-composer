@@ -230,18 +230,29 @@ func (s *stack) allSent(t *testing.T, n int) {
 
 // spy sees the statements of the workers just before they run.
 type spy struct {
-	mu     sync.Mutex
-	claims []time.Time
+	mu         sync.Mutex
+	statements []statement
 	// beginAttempt may return a cancelled context, and BeginAttempt fails then.
 	beginAttempt func(context.Context, *pgx.Batch) context.Context
 }
 
+type statement struct {
+	at  time.Time
+	sql string
+}
+
+// Parts of the statements of the queue and the limiter that no other one has.
+const (
+	claimSQL = "SKIP LOCKED"
+	busySQL  = "FROM send_slots WHERE channel" // looks whether a channel has slots
+	undoSQL  = "SET attempts = GREATEST"
+	sentSQL  = "state = 'sent'"
+)
+
 func (s *spy) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
-	if strings.Contains(data.SQL, "SKIP LOCKED") {
-		s.mu.Lock()
-		s.claims = append(s.claims, time.Now())
-		s.mu.Unlock()
-	}
+	s.mu.Lock()
+	s.statements = append(s.statements, statement{time.Now(), data.SQL})
+	s.mu.Unlock()
 	return ctx
 }
 
@@ -258,11 +269,11 @@ func (s *spy) TraceBatchStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceBa
 func (s *spy) TraceBatchQuery(context.Context, *pgx.Conn, pgx.TraceBatchQueryData) {}
 func (s *spy) TraceBatchEnd(context.Context, *pgx.Conn, pgx.TraceBatchEndData)     {}
 
-func (s *spy) claimsBetween(from, until time.Time) (n int) {
+func (s *spy) count(part string, from, until time.Time) (n int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, at := range s.claims {
-		if at.After(from) && at.Before(until) {
+	for _, st := range s.statements {
+		if strings.Contains(st.sql, part) && st.at.After(from) && st.at.Before(until) {
 			n++
 		}
 	}
@@ -283,8 +294,14 @@ func TestNoDuplicatesUnderFaults(t *testing.T) {
 
 	s.allSent(t, messages)
 	s.audit(t)
-	if requests := len(s.requests(channel.SMS)); requests <= messages {
-		t.Errorf("%d requests for %d messages: nothing went wrong, so this proves nothing", requests, messages)
+	acceptedAndDropped := 0
+	for _, e := range s.requests(channel.SMS) {
+		if e.Delivered && e.Status == 0 {
+			acceptedAndDropped++
+		}
+	}
+	if acceptedAndDropped == 0 {
+		t.Error("the provider never accepted a message and dropped the connection, so this proves nothing")
 	}
 }
 
@@ -388,7 +405,7 @@ func TestStalledWorkerDoesNotBurst(t *testing.T) {
 }
 
 // Claim: when the provider says 429, every worker leaves that channel alone for
-// as long as it asked. The other channel goes on.
+// as long as it asked, and the other channel isn't paused with it.
 func TestThrottlePausesChannel(t *testing.T) {
 	t.Parallel()
 	const each = 150
@@ -427,6 +444,32 @@ func TestThrottlePausesChannel(t *testing.T) {
 			t.Errorf("the refused message has %d attempts and %d rejections, want 2 and 1", m.Attempts, m.Rejections)
 		}
 	}
+}
+
+// Claim: a channel that can't send doesn't hold up the other one.
+func TestChannelsAreIndependent(t *testing.T) {
+	t.Parallel()
+	const each = 30
+	s := newStack(t, mockprovider.Config{Limit: 1000})
+	s.exec(t, `UPDATE send_slots SET paused_until = now() + interval '1 hour' WHERE channel = 'sms'`)
+	testdb.Campaign(t, s.pool, channel.SMS, each)
+	testdb.Campaign(t, s.pool, channel.Email, each)
+	w := s.worker()
+	stops := []func(){start(t, w, channel.SMS), start(t, w, channel.Email)}
+	eventually(t, patience, "every email to be sent", func() bool {
+		return s.count(t, `channel = 'email' AND state = 'sent'`) == each
+	})
+	for _, stop := range stops {
+		stop()
+	}
+
+	if n := len(s.requests(channel.SMS)); n != 0 {
+		t.Errorf("%d requests on the paused channel", n)
+	}
+	if n := s.count(t, `channel = 'sms' AND state = 'pending' AND attempts = 0`); n != each {
+		t.Errorf("%d messages of the paused channel are waiting, want %d", n, each)
+	}
+	s.audit(t)
 }
 
 func times(fault string, n int) []string {
@@ -505,7 +548,7 @@ func TestLongPauseRecovers(t *testing.T) {
 		t.Errorf("sending resumed %s after the pause of 2s began, want at most 3s", after)
 	}
 	// Each worker may find out once or twice that the channel is paused.
-	if n := s.spy.claimsBetween(from, until); n > 3*workers {
+	if n := s.spy.count(claimSQL, from, until); n > 3*workers {
 		t.Errorf("%d claims during the pause, want at most %d", n, 3*workers)
 	}
 }
@@ -572,8 +615,8 @@ func TestWaitsAfterAFailure(t *testing.T) {
 	}
 }
 
-// Claim: a worker that waits for a paused channel notices within seconds when
-// the pause is lifted, however long it was meant to last.
+// Claim: a worker claims nothing while the channel is paused for long, and
+// notices within seconds when the pause is lifted.
 func TestNoticesThatAPauseWasLifted(t *testing.T) {
 	t.Parallel()
 	s := newStack(t, mockprovider.Config{Limit: 1000})
@@ -584,6 +627,11 @@ func TestNoticesThatAPauseWasLifted(t *testing.T) {
 	eventually(t, patience, "the message to be given back", func() bool {
 		return s.count(t, `state = 'pending' AND next_attempt_at > now() + interval '50 minutes'`) == 1
 	})
+	givenBack := time.Now()
+	time.Sleep(2 * time.Second) // longer than one step of the wait
+	if n := s.spy.count(claimSQL, givenBack, time.Now()); n != 0 {
+		t.Errorf("%d claims during the pause", n)
+	}
 	s.exec(t, setPause, -time.Second)
 	s.exec(t, `UPDATE messages SET next_attempt_at = now() - interval '1 second'`)
 	lifted := time.Now()
@@ -592,6 +640,32 @@ func TestNoticesThatAPauseWasLifted(t *testing.T) {
 		t.Errorf("noticed after %s", took)
 	}
 	s.allSent(t, 1)
+}
+
+// Claim: a worker that was refused goes on as soon as the channel would give it
+// slots again, also while other workers keep reserving. If it waited until
+// nothing is reserved, the others would do all the work.
+func TestRefusedWorkerGetsItsShare(t *testing.T) {
+	t.Parallel()
+	s := newStack(t, mockprovider.Config{Limit: 1000})
+	testdb.Campaign(t, s.pool, channel.SMS, 1)
+	w := s.worker()
+	w.Limiter.MaxWait = 2 * time.Second
+	// As other workers do, but never less than this far ahead.
+	reservedFor := func(d time.Duration) {
+		s.exec(t, `UPDATE send_slots SET next_slot_at = GREATEST(next_slot_at, clock_timestamp() + $1::interval)
+			WHERE channel = 'sms'`, d)
+	}
+	reservedFor(3 * time.Second)
+	start(t, w, channel.SMS)
+	eventually(t, patience, "the message to be given back", func() bool {
+		return s.count(t, `state = 'pending' AND next_attempt_at > now()`) == 1
+	})
+	s.exec(t, `UPDATE messages SET next_attempt_at = now() - interval '1 second'`)
+	eventually(t, 20*time.Second, "the refused worker to send", func() bool {
+		reservedFor(time.Second)
+		return s.count(t, `state = 'sent'`) == 1
+	})
 }
 
 // Claim: when the provider takes a message and the answer is lost, the retry
@@ -641,14 +715,17 @@ func TestOutageUsesNoAttempts(t *testing.T) {
 		start(t, w, channel.SMS)
 	}
 
-	time.Sleep(2 * time.Second)
-	var reason string
-	if err := s.pool.QueryRow(ctx, `SELECT COALESCE(pause_reason, '') FROM send_slots WHERE channel = 'sms'`).Scan(&reason); err != nil {
-		t.Fatal(err)
-	}
-	if reason != ratelimit.ReasonUnreachable {
-		t.Errorf("the reason of the pause is %q, want %q", reason, ratelimit.ReasonUnreachable)
-	}
+	down := time.Now()
+	// On macOS the attempts to connect are not refused, but time out after 2 s.
+	eventually(t, patience, "the channel to be marked as unreachable", func() (marked bool) {
+		err := s.pool.QueryRow(ctx, `SELECT COALESCE(pause_reason = $1, false) FROM send_slots WHERE channel = 'sms'`,
+			ratelimit.ReasonUnreachable).Scan(&marked)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return marked
+	})
+	time.Sleep(time.Until(down.Add(2 * time.Second)))
 	server := &http.Server{Handler: s.provider}
 	t.Cleanup(func() { server.Close() })
 	go server.Serve(open())
@@ -906,6 +983,70 @@ func TestNoRequestWithoutPermission(t *testing.T) {
 	}
 }
 
+// Claim: a database that hangs doesn't hang the worker. Each call has a limit,
+// the worker tries again, and in the end every request is still counted once.
+func TestDatabaseHangs(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name, table string
+		when        string // the lock is taken
+		part        string // of the statement that shows that the worker went on
+		times       int
+	}{
+		{"during a claim", "messages", "before the start", claimSQL, 2},
+		{"during a reservation", "send_slots", "before the start", busySQL, 2},
+		{"during the last check", "messages", "before the last check", undoSQL, 1},
+		{"while recording", "messages", "after the request", sentSQL, 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := newStack(t, mockprovider.Config{Limit: 1000})
+			testdb.Campaign(t, s.pool, channel.SMS, 1)
+			w := s.worker()
+			w.queryLimit = 300 * time.Millisecond
+			// A claim can still succeed at the moment when it is given up.
+			w.Queue.Lease = 10 * time.Second
+
+			tx, err := s.pool.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer tx.Rollback(ctx)
+			locked := make(chan struct{})
+			lock := sync.OnceFunc(func() {
+				if _, err := tx.Exec(ctx, `LOCK TABLE `+tt.table); err != nil {
+					t.Error(err)
+				}
+				close(locked)
+			})
+			switch tt.when {
+			case "before the start":
+				lock()
+			case "before the last check":
+				s.spy.beginAttempt = func(ctx context.Context, _ *pgx.Batch) context.Context {
+					lock()
+					return ctx
+				}
+			case "after the request":
+				w.OnResult = func(channel.Channel, provider.Outcome, time.Duration) { lock() }
+			}
+			began := time.Now()
+			start(t, w, channel.SMS)
+			<-locked
+			eventually(t, 20*time.Second, "the worker to give up a call", func() bool {
+				return s.spy.count(tt.part, began, time.Now()) >= tt.times
+			})
+			if err := tx.Rollback(ctx); err != nil {
+				t.Fatal(err)
+			}
+			s.finish(t)
+			s.allSent(t, 1)
+			s.audit(t)
+		})
+	}
+}
+
 // Claim: a stop request loses nothing. Requests that have started are finished
 // and recorded, everything else is free for other workers at once.
 func TestShutdown(t *testing.T) {
@@ -936,6 +1077,28 @@ func TestShutdown(t *testing.T) {
 		s.finish(t)
 		s.allSent(t, messages)
 		s.audit(t)
+	})
+	// Waiting for a slot that has already started doesn't notice the stop.
+	t.Run("when a slot has started", func(t *testing.T) {
+		t.Parallel()
+		s := newStack(t, mockprovider.Config{Limit: 1000})
+		testdb.Campaign(t, s.pool, channel.SMS, 1)
+		w := s.worker()
+		w.Limiter.Grace = time.Hour
+		stopping, cancel := context.WithCancel(ctx)
+		r := w.newRun(stopping, ctx, channel.SMS)
+		jobs := r.next()
+		if len(jobs) != 1 {
+			t.Fatalf("got %d messages, want 1", len(jobs))
+		}
+		if err := jobs[0].slot.Wait(ctx); err != nil {
+			t.Fatal(err)
+		}
+		cancel()
+		r.handle(jobs[0])
+		if m := s.only(t); m.State != "pending" || m.Attempts != 0 || len(s.provider.Log()) != 0 {
+			t.Errorf("%s with %d attempts and %d requests, want pending with none", m.State, m.Attempts, len(s.provider.Log()))
+		}
 	})
 	// If the worker stopped waiting for the answer, the messages could be claimed
 	// all the same: Postgres may be done before it hears that it should stop.
