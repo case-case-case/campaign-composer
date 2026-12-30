@@ -58,13 +58,21 @@ A rule is a list of at most 10 conditions, and all of them have to match. A list
 With a key, the api sends this to Anthropic:
 
 - the campaign request as the marketer wrote it, so it shouldn't contain customer data
-- for the texts, also the channels and the description of the audience, such as "Şehir: İstanbul"
+- for the texts, also the channels, the description of the audience, such as "Şehir: İstanbul", and the parts of the request that the audience doesn't follow
 - for a second attempt, also the first answer and what was wrong with it
 - the version of the SDK and of Go, the operating system and the processor type
 
 Names, phone numbers and email addresses from the database are never sent.
 
 `ANTHROPIC_MODEL` in `.env` names another model than `claude-opus-5-6`. It has to support structured outputs and the effort setting. `GET /api/meta` says which model is in use.
+
+The api logs one line for every complete answer, with the model and the number of `input` and `output` tokens. With the price list of the model, this gives the cost:
+
+```sh
+docker compose logs api | grep "llm tokens"
+```
+
+A call without a complete answer isn't in there, but it may be billed too.
 
 ## The mock model
 

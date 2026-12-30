@@ -42,7 +42,7 @@ While the campaign to all customers is being sent, try this:
 
 Create a key in the [Claude Console](https://platform.claude.com), copy `.env.example` to `.env`, put the key after `ANTHROPIC_API_KEY=` and start the app again. The top of the page then names the model instead of "Mock LLM".
 
-- The calls are billed to the account of the key: about 0.05 USD for one request. This is an estimate and hasn't been measured (`DECISIONS.md`, entry 26).
+- The calls are billed to the account of the key: about 0.02 USD for one request, measured over 64 requests (`DECISIONS.md`, entry 26). In three trials a draft took 4 to 6 seconds.
 - Claude gets the request and a description of the audience, never names, phone numbers or email addresses from the database.
 - If a call fails, you see an error, and `docker compose logs api` shows the cause. The app never switches to the mock by itself.
 - The default model, `claude-opus-5-6`, needs an account with [30-day data retention](https://platform.claude.com/docs/en/manage-claude/api-and-data-retention).
@@ -88,7 +88,7 @@ make test        # all tests: the next three, one after the other
 make test-go     # the Go tests, with a temporary PostgreSQL
 make test-web    # types, tests and production build of the web app
 make test-e2e    # the whole flow in a browser
-make eval        # how well the model reads 31 Turkish requests
+make eval        # how well the model reads 41 Turkish requests
 ```
 
 They need make and Docker with Compose 2.24.4 or newer, and no API key. On a MacBook with an M3 processor, 8 GB of memory for Docker and other programs open, `make test` takes a little over 3 minutes. The first run takes about 5 minutes, plus the download of about 1.5 GB of images.
@@ -108,13 +108,21 @@ Everything passed.
 - **Some Go tests measure time**, so nothing else runs beside them, and the packages are tested one after the other. On a very busy computer they can still fail.
 - **A running app isn't touched.** Every run has containers and images of its own, and removes them at the end, also after Ctrl-C. What stays makes the next run fast: the downloaded images, Docker's build cache, and two volumes with Go's modules and builds. That is about 7 GB, and half of it is the image with the browser (`docker image rm mcr.microsoft.com/playwright:v1.66.1-noble`).
 
-The evals compare the people whom a rule selects with the people we expect. So far:
+The evals compare the people whom a rule selects with the people we expect. The results of 30 December 2026:
 
-- **Claude:** not measured, so we can't say how well it reads requests.
-- **The mock:** `evals/results/2026-12-30-mock.json`. It only shows that the eval runs.
-- **The expected answers** were drafted by an AI and haven't been checked by a person yet.
+| | Requests | Exactly the right people | Texts counted as right |
+|---|---|---|---|
+| Claude, first list | 31, three times each | 84 of 84 | 81 of 87, the other 6 for a person to look at |
+| Claude, unseen requests | 14, twice each | 26 of 26 | 24 of 26, the other 2 for a person to look at |
+| The mock | 41, once each | 19 of 37 | 3 of 38 |
 
-With a key, `make eval` only prints how many calls it would make. `make eval EVAL_CONFIRM=yes` makes them and costs money. [evals/README.md](evals/README.md) explains the scores.
+What these numbers don't show:
+
+- **No person has checked the expected answers yet.** An AI drafted the requests, the answers and the prompt. The unseen requests are from an AI agent that knew neither the prompt nor the first list.
+- **The scoring misses mistakes.** In 4 of the 81 texts Claude had changed a slogan. Only reading them showed it, and the prompt now has a rule for it.
+- **The list has 41 requests now** and hasn't been run as a whole with the present prompt.
+
+With a key, `make eval` only prints how many calls it would make. `make eval EVAL_CONFIRM=yes` makes them, for about 2.80 USD. [evals/README.md](evals/README.md) explains the scores.
 
 ## Known limitations
 

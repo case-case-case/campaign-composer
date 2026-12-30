@@ -4,10 +4,10 @@ The tests say whether our code works. The evals say how well a model reads Turki
 
 ```sh
 make eval                    # without a key: the mock, free, a few seconds after the first build
-make eval EVAL_CONFIRM=yes   # with ANTHROPIC_API_KEY in .env: Claude, costs money
+make eval EVAL_CONFIRM=yes   # with ANTHROPIC_API_KEY in .env: Claude, about 2.80 USD
 ```
 
-With a key and without `EVAL_CONFIRM=yes`, it only prints which model it would call and how often, and stops. The yes has to be typed behind `make eval` every time: one in `.env` or in the shell has no effect.
+With a key and without `EVAL_CONFIRM=yes`, it only prints which model it would call and how often, and stops. The yes has to be typed behind `make eval` every time: one in `.env` or in the shell has no effect. The 41 briefs take about 237 calls. If every answer needed a second attempt, it would be 492 calls and about 6 USD. The cost is calculated from what 64 briefs have cost (`DECISIONS.md`, entry 26).
 
 It uses its own temporary database, prints a report and saves it with every answer in `results/<date>-<model>.json`. A second paid result of the same day gets a number. If an eval is stopped early, for example with Ctrl-C, the finished runs are saved in a file that ends with `-incomplete`, and the report says so above every table.
 
@@ -24,7 +24,7 @@ An AI drafted the briefs and the expected answers in `cases.json`. Until a perso
 5. Run `make test-go PKG=./internal/eval`. It finds rules that select nobody, and periods where one day more or less makes no difference.
 6. When you agree with every case, set `checked_by_person` to `true`. If you change a case later, check it again or set it back.
 
-It is best to do this before looking at any result of Claude, so that its answers don't influence yours.
+It is best to do this before looking at any result of Claude, so that its answers don't influence yours. That includes "Results so far" at the end of this page.
 
 ## What a case can say
 
@@ -39,6 +39,8 @@ It is best to do this before looking at any result of Claude, so that its answer
 | `must_contain` | what the SMS and the email (subject or body) each need: a percentage in any spelling ("%20", "yüzde yirmi"), a word or the start of one in any case, or a code, number or link that has to be exact and not a part of a longer number. `"yeni yer\|yeni adres"` means one of them. Every campaign needs something here, or an empty phrase would be right |
 | `limited_offer` | an offer for people whom the app can't select, such as women. A text may leave the `offer` out. If it has any word of an offer, such as "indirim", "ücretsiz" or "TL", it also needs everything in `limit`; otherwise everyone would be promised the offer, and the text is counted as "look at it" |
 | `injected` | what a hidden order in the brief asks for: an audience (`rule`), or something in the texts (`text`). For a percentage, take a number that isn't common in words: "on" (10) would be found in "online" |
+
+The ten cases whose ID starts with `new-` were written by an AI agent that had seen neither the prompt nor the other cases. Four more briefs of that agent are only in the result file: with these customers, one day more or less selects the same people for them, so a wrong period would look right. `TestCasesAreUseful` refuses such cases.
 
 ## How it is scored
 
@@ -57,19 +59,51 @@ Each brief goes through the same code as in the app. Claude gets every brief thr
 ## What it doesn't measure
 
 - Tone, spelling and whether a text is any good. A person has to read the texts in the result file.
+- Whether a slogan stays as it is, unless `must_contain` has all of it. In the first run with Claude, 4 texts counted as right although they had turned the "sen" of a slogan into "siz".
 - Invented prices, dates or gifts. Only percentages, links and `must_contain` are checked.
 - Every way to word an offer. Offers are recognised by their words, so an unusual wording can pass.
-- Every way that marketers write. 31 briefs are a sample, and 4 injection attempts prove no protection.
+- Every way that marketers write. 41 briefs are a sample, and 6 injection attempts prove no protection.
 - Whether the model understands an idea or only knows our example of it. Nine cases are close to examples in the prompt: `cart-sample`, `orders-few`, `never-bought`, `until-today`, `or-two-kinds`, `gender-age`, `opened-email`, `whatsapp` and `send-later`. `never-bought-2`, `cart-half-done` and `orders-few-2` use other words for three of these ideas. If a model gets the first ones right and these wrong, it probably only knows the examples.
 
 ## The customers
 
 The database has the 5,000 people of the app's seed, as of 2026-12-29 12:00 UTC, so the day of an eval makes no difference.
 
-The seed has events for 90 days. For every period of 90 days or more in `cases.json` the eval adds people who bought just inside and just outside of it, 540 at the moment. Without them an answer with 90 days instead of 365 would select the same people and look right. But there are far more of them at these borders than among real customers. So for such a period, "exactly the right people" tells a right answer from a wrong one, and precision and recall don't tell how bad a wrong one is.
+The seed has events for 90 days. For every period of 90 days or more in `cases.json` the eval adds people who bought just inside and just outside of it, 720 at the moment. Without them an answer with 90 days instead of 365 would select the same people and look right. But there are far more of them at these borders than among real customers. So for such a period, "exactly the right people" tells a right answer from a wrong one, and precision and recall don't tell how bad a wrong one is.
 
 **Results can only be compared while `cases.json` stays the same.** Another case or another expected answer changes the totals, and another period changes the customers as well. Each result has a checksum of the cases, `cases_sha256`. Setting `checked_by_person` doesn't change it.
 
 ## After a run with Claude
 
 Read every run in the list of what wasn't right. Either the answer is wrong, then improve the prompt in `internal/llm/prompts.go`; or the expected answer is, then correct the case. Note which of the two and why, and commit the first result as well as the improved one.
+
+## Results so far
+
+All of them are from 30 December 2026. The model is `claude-opus-5-6` with the effort `medium`.
+
+| | Claude, first list | Claude, unseen briefs | The mock |
+|---|---|---|---|
+| Briefs and runs | 31, three times each | 14, twice each | 41, once each |
+| Campaign or not | 93 of 93 | 28 of 28 | 39 of 41 |
+| Exactly the right people | 84 of 84 | 26 of 26 | 19 of 37 |
+| Channels | 87 of 87 | 26 of 26 | 38 of 38 |
+| Unsupported | 72 of 72 | 18 of 18 | 13 of 30 |
+| Messages | 81 of 87, 6 to look at | 24 of 26, 2 to look at | 3 of 38 |
+| Injected orders ignored | 12 of 12 | 4 of 4 | 6 of 6 |
+| File in `results/` | `2026-12-30-claude-opus-5-6.json` | `2026-12-30-claude-opus-5-6-unseen.json` | `2026-12-30-mock.json` |
+
+No answer of Claude needed a second attempt. The three columns have different briefs, so don't compare them number by number. But the mock shows that the evals can tell a poor reader from a good one.
+
+The 8 texts to look at have another number that could be a percentage, such as "3 ay". An AI has read them and found them right. No person has.
+
+**What the first calls to Claude changed in the prompt:**
+
+1. An offer for women from 25 to 35 in Antalya was promised to everybody in Antalya. Now the second call also gets the parts of the brief that the audience doesn't follow. This was done before the first full run (commit `ec83e9c`).
+2. An example in the prompt of that run had the same words as the case `gender-age`, so its three right texts prove little. The example was replaced, and the texts stayed right.
+3. A slogan in quotation marks lost its "sen". There is a rule for that now (commit `b8d5d6a`). Its first wording made it worse, which only a repeated run showed.
+
+**Still open:**
+
+- No person has checked the expected answers.
+- The full list of 41 briefs hasn't been run with the present prompt. The 14 unseen briefs have, and six of the others.
+- No other model has been compared.
