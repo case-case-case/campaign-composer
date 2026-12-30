@@ -117,6 +117,7 @@ func goroutines() int {
 func TestTotals(t *testing.T) {
 	pool := testdb.New(t)
 	sms := testdb.Campaign(t, pool, channel.SMS, 40)
+	exec(t, pool, `UPDATE campaigns SET approved_at = now() - interval '1 hour'`)
 	other := testdb.Campaign(t, pool, channel.SMS, 3) // must not be counted
 	exec(t, pool, `UPDATE messages SET state = 'sent', sent_at = now() WHERE campaign_id = $1`, other)
 	set := func(first, last int, values string) {
@@ -131,8 +132,7 @@ func TestTotals(t *testing.T) {
 	set(21, 25, `state = 'failed', attempts = 1, rejections = 1, last_error = 'http_400'`)
 	set(26, 26, `state = 'skipped', last_error = 'consent_withdrawn'`)
 	set(27, 28, `state = 'unknown', attempts = 8, last_error = 'timeout'`)
-	exec(t, pool, `UPDATE send_slots SET pause_reason = 'throttled',
-		paused_until = now() + CASE channel WHEN 'sms' THEN interval '1 minute' ELSE interval '-1 second' END`)
+	exec(t, pool, `UPDATE send_slots SET pause_reason = 'throttled', paused_until = now() + interval '1 minute'`)
 
 	got, err := tracking.ReadTotals(ctx, pool, sms)
 	if err != nil {
@@ -142,7 +142,7 @@ func TestTotals(t *testing.T) {
 		Channels: map[channel.Channel]tracking.ChannelTotals{
 			channel.SMS: {Pending: 15, Retrying: 3, Sending: 2, Sent: 15, Failed: 5, Skipped: 1, Unknown: 2,
 				PerSecond: 2, PausedReason: "throttled"},
-			channel.Email: {}, // the pause is over
+			channel.Email: {}, // paused as well, but this campaign doesn't use it
 		},
 		Errors: []tracking.RecentError{
 			{Channel: channel.SMS, Reason: "http_400", Count: 5},
@@ -167,10 +167,69 @@ func TestTotals(t *testing.T) {
 	}
 }
 
-// Claim: completed means approved, with nothing pending or sending.
+// Claim: at the start, the speed is for the time that there was, and not for
+// five seconds.
+func TestSpeedAtTheStart(t *testing.T) {
+	pool := testdb.New(t)
+	id := testdb.Campaign(t, pool, channel.SMS, 11) // one stays pending
+	exec(t, pool, `UPDATE messages SET state = 'sent', sent_at = now() + interval '1 hour'
+		WHERE id IN (SELECT id FROM messages LIMIT 10)`)
+	for _, tt := range []struct {
+		approved  string // how long ago
+		low, high float64
+	}{
+		{"0 seconds", 5, 10}, // never for less than one second
+		{"900 milliseconds", 5, 10},
+		{"3 seconds", 2.1, 3.4},
+		{"5 seconds", 2, 2},
+		{"1 hour", 2, 2},
+		{"-1 minute", 10, 10}, // the clock of the api is ahead
+	} {
+		exec(t, pool, `UPDATE campaigns SET approved_at = now() - $1::text::interval`, tt.approved)
+		totals, err := tracking.ReadTotals(ctx, pool, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := totals.Channels[channel.SMS].PerSecond; got < tt.low || got > tt.high {
+			t.Errorf("approved %s ago: %v per second, want %v to %v", tt.approved, got, tt.low, tt.high)
+		} else if text := fmt.Sprint(got); len(text) > len("10.5") {
+			t.Errorf("approved %s ago: %s per second has more than one decimal", tt.approved, text)
+		}
+	}
+}
+
+// Claim: a pause is shown only as long as it holds up something of this campaign.
+func TestPausedReason(t *testing.T) {
+	pool := testdb.New(t)
+	id := testdb.Campaign(t, pool, channel.SMS, 2)
+	exec(t, pool, `UPDATE messages SET channel = 'email' WHERE user_id = (SELECT max(user_id) FROM messages)`)
+	for _, tt := range []struct{ sms, email, pause, wantSMS, wantEmail string }{
+		{"pending", "pending", "1 minute", "unreachable", "unreachable"},
+		{"sent", "sending", "1 minute", "", "unreachable"},
+		{"pending", "failed", "1 minute", "unreachable", ""},
+		{"sent", "unknown", "1 minute", "", ""},
+		{"pending", "pending", "-1 second", "", ""},
+	} {
+		exec(t, pool, `UPDATE messages SET state = CASE channel WHEN 'sms' THEN $1 ELSE $2 END`, tt.sms, tt.email)
+		exec(t, pool, `UPDATE send_slots SET pause_reason = 'unreachable', paused_until = now() + $1::text::interval`, tt.pause)
+		totals, err := tracking.ReadTotals(ctx, pool, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sms, email := totals.Channels[channel.SMS].PausedReason, totals.Channels[channel.Email].PausedReason
+		if sms != tt.wantSMS || email != tt.wantEmail {
+			t.Errorf("%s and %s, paused for %s: %q and %q, want %q and %q", tt.sms, tt.email, tt.pause, sms, email, tt.wantSMS, tt.wantEmail)
+		}
+	}
+}
+
+// Claim: completed means approved, with nothing pending or sending. Those totals
+// stay on the screen, so they show no speed and no pause.
 func TestCompleted(t *testing.T) {
 	pool := testdb.New(t)
 	id := testdb.Campaign(t, pool, channel.Email, 2)
+	exec(t, pool, `UPDATE messages SET sent_at = now() + interval '1 hour'`)
+	exec(t, pool, `UPDATE send_slots SET pause_reason = 'throttled', paused_until = now() + interval '1 hour'`)
 	for _, tt := range []struct {
 		first, second, status string
 		want                  bool
@@ -189,6 +248,14 @@ func TestCompleted(t *testing.T) {
 		}
 		if totals.Completed != tt.want {
 			t.Errorf("%s, %s and %s: completed is %v", tt.first, tt.second, tt.status, totals.Completed)
+		}
+		for ch, c := range totals.Channels {
+			if tt.want && (c.PerSecond != 0 || c.PausedReason != "") {
+				t.Errorf("%s and %s: completed, and %s has %v per second and the pause %q", tt.first, tt.second, ch, c.PerSecond, c.PausedReason)
+			}
+		}
+		if !tt.want && totals.Channels[channel.Email].PerSecond == 0 {
+			t.Errorf("%s, %s and %s: no speed", tt.first, tt.second, tt.status)
 		}
 	}
 }
@@ -210,6 +277,44 @@ func TestTotalsAsJSON(t *testing.T) {
 	}
 	if want := `{"completed":false,"channels":{"email":` + channelJSON(0) + `,"sms":` + channelJSON(1) + `},"errors":[]}`; string(got) != want {
 		t.Errorf("got  %s\nwant %s", got, want)
+	}
+}
+
+// between runs something right after the first statement of a pool.
+type between struct{ run func() }
+
+func (*between) TraceQueryStart(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQueryStartData) context.Context {
+	return ctx
+}
+
+func (b *between) TraceQueryEnd(_ context.Context, _ *pgx.Conn, data pgx.TraceQueryEndData) {
+	if run := b.run; run != nil && data.CommandTag.Select() {
+		b.run = nil
+		run()
+	}
+}
+
+// Claim: the total and the rows of a page are from the same moment.
+func TestPageIsFromOneMoment(t *testing.T) {
+	db := testdb.New(t)
+	id := testdb.Campaign(t, db, channel.SMS, 3)
+	changed := false
+	config := db.Config()
+	config.ConnConfig.Tracer = &between{func() {
+		changed = true
+		exec(t, db, `UPDATE messages SET state = 'sent'`)
+	}}
+	pool, err := pgxpool.NewWithConfig(ctx, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	page, err := tracking.ReadMessages(ctx, pool, id, tracking.Filter{State: "pending", Page: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !changed || page.Total != 3 || len(page.Messages) != 3 {
+		t.Errorf("changed in between: %v; the page has %d messages and says %d", changed, len(page.Messages), page.Total)
 	}
 }
 

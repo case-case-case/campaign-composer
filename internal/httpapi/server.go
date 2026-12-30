@@ -33,6 +33,9 @@ const (
 type Deps struct {
 	Pool *pgxpool.Pool
 	LLM  llm.Client
+	// Hosts are the names that the api answers to besides those of this computer,
+	// in lower case.
+	Hosts []string
 	// Web is the built web app, with index.html at the top. Without that file
 	// there is no app yet.
 	Web fs.FS
@@ -94,5 +97,5 @@ func (a *api) handler() http.Handler {
 	} {
 		mux.Handle(pattern, h)
 	}
-	return logRequests(secure(mux))
+	return logRequests(secure(a.Hosts, mux))
 }

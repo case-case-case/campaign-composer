@@ -73,7 +73,7 @@ func TestBrowserThatStopsReading(t *testing.T) {
 	}
 	defer conn.Close()
 	body := `{"revision":1,"part":"all"}`
-	if _, err := conn.Write([]byte("POST /api/campaigns/" + id + "/generate HTTP/1.1\r\nHost: test\r\nContent-Type: application/json\r\n" +
+	if _, err := conn.Write([]byte("POST /api/campaigns/" + id + "/generate HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\n" +
 		"Content-Length: 27\r\n\r\n" + body)); err != nil {
 		t.Fatal(err)
 	}

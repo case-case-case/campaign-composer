@@ -4,6 +4,7 @@ package tracking
 import (
 	"context"
 	"fmt"
+	"math"
 
 	"github.com/jackc/pgx/v5"
 
@@ -32,10 +33,11 @@ type ChannelTotals struct {
 	Failed   int `json:"failed"`
 	Skipped  int `json:"skipped"`
 	Unknown  int `json:"unknown"`
-	// PerSecond is how many were accepted per second, over the last few seconds.
+	// PerSecond is how many were accepted per second, over the last few seconds and
+	// with one decimal. It is 0 once the campaign is completed.
 	PerSecond float64 `json:"per_second"`
 	// PausedReason is why the channel is paused now, for every campaign. It is
-	// empty if it isn't.
+	// empty if it isn't, or if this campaign has nothing left to send there.
 	PausedReason string `json:"paused_reason"`
 }
 
@@ -64,7 +66,7 @@ func ReadTotals(ctx context.Context, q db.Querier, campaign string) (Totals, err
 			GROUP BY channel, last_error ORDER BY count(*) DESC, channel, last_error LIMIT $3
 		)
 		SELECT s.channel,
-			EXISTS (SELECT FROM campaigns WHERE id = $1 AND status = 'approved'),
+			COALESCE(c.status = 'approved', false),
 			(SELECT COALESCE(jsonb_agg(e ORDER BY count DESC, channel, reason), '[]') FROM errors e),
 			count(*) FILTER (WHERE m.state = 'pending'),
 			count(*) FILTER (WHERE m.state = 'pending' AND m.attempts > 0),
@@ -73,10 +75,12 @@ func ReadTotals(ctx context.Context, q db.Querier, campaign string) (Totals, err
 			count(*) FILTER (WHERE m.state = 'failed'),
 			count(*) FILTER (WHERE m.state = 'skipped'),
 			count(*) FILTER (WHERE m.state = 'unknown'),
-			count(*) FILTER (WHERE m.sent_at > now() - $2 * interval '1 second')::float8 / $2,
+			-- Right after the approval there haven't been that many seconds yet.
+			count(*) FILTER (WHERE m.sent_at > now() - $2 * interval '1 second') /
+				GREATEST(1, LEAST($2, EXTRACT(EPOCH FROM now() - c.approved_at)))::float8,
 			CASE WHEN s.paused_until > now() THEN COALESCE(s.pause_reason, '') ELSE '' END
-		FROM send_slots s LEFT JOIN mine m ON m.channel = s.channel
-		GROUP BY s.channel`, campaign, speedSeconds, maxErrors)
+		FROM send_slots s LEFT JOIN campaigns c ON c.id = $1 LEFT JOIN mine m ON m.channel = s.channel
+		GROUP BY s.channel, c.id`, campaign, speedSeconds, maxErrors)
 	if err != nil {
 		return Totals{}, fmt.Errorf("read totals: %w", err)
 	}
@@ -86,6 +90,10 @@ func ReadTotals(ctx context.Context, q db.Querier, campaign string) (Totals, err
 	open := 0
 	if _, err := pgx.ForEachRow(rows, []any{&ch, &totals.Completed, &totals.Errors, &c.Pending, &c.Retrying, &c.Sending,
 		&c.Sent, &c.Failed, &c.Skipped, &c.Unknown, &c.PerSecond, &c.PausedReason}, func() error {
+		if c.Pending+c.Sending == 0 {
+			c.PausedReason = "" // it holds up nothing
+		}
+		c.PerSecond = math.Round(c.PerSecond*10) / 10
 		totals.Channels[ch] = c
 		open += c.Pending + c.Sending
 		return nil
@@ -93,5 +101,12 @@ func ReadTotals(ctx context.Context, q db.Querier, campaign string) (Totals, err
 		return Totals{}, fmt.Errorf("read totals: %w", err)
 	}
 	totals.Completed = totals.Completed && open == 0
+	if totals.Completed {
+		// These are the last totals that a viewer gets, so they stay on the screen.
+		for ch, c := range totals.Channels {
+			c.PerSecond = 0
+			totals.Channels[ch] = c
+		}
+	}
 	return totals, nil
 }

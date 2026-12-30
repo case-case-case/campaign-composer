@@ -30,7 +30,7 @@ func TestHealth(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			rec := httptest.NewRecorder()
-			httpapi.New(tt.deps).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, tt.path, nil))
+			httpapi.New(tt.deps).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://localhost"+tt.path, nil))
 			if rec.Code != tt.want {
 				t.Errorf("GET %s = %d, want %d", tt.path, rec.Code, tt.want)
 			}

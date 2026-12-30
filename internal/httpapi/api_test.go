@@ -770,6 +770,9 @@ func TestStaticFiles(t *testing.T) {
 		"assets/index-DiwrgTda.js":  file("code()"),
 		"assets/index-B_x-9Zq1.css": file("a{}"),
 		"assets/logo.svg":           file("<svg/>"),
+		// As long as a hash, and none.
+		"assets/my-document.svg":     file("<svg/>"),
+		"assets/report-20261230.svg": file("<svg/>"),
 	}
 	pool := testdb.New(t)
 	a := serve(t, pool, httpapi.New(httpapi.Deps{Pool: pool, LLM: &llm.Mock{}, Web: web}))
@@ -787,6 +790,8 @@ func TestStaticFiles(t *testing.T) {
 		{"/assets/index-DiwrgTda.js", "code()", "text/javascript; charset=utf-8", forever},
 		{"/assets/index-B_x-9Zq1.css", "a{}", "text/css; charset=utf-8", forever},
 		{"/assets/logo.svg", "<svg/>", "image/svg+xml", never},
+		{"/assets/my-document.svg", "<svg/>", "image/svg+xml", never},
+		{"/assets/report-20261230.svg", "<svg/>", "image/svg+xml", never},
 		{"/favicon.svg", "<svg/>", "image/svg+xml", never},
 	} {
 		got := a.call("GET", tt.path, "")
@@ -886,10 +891,16 @@ func TestWholeFlowOverHTTP(t *testing.T) {
 	if !last.Completed {
 		t.Errorf("the last totals are %+v", last)
 	}
+	fastest := 0.0
 	for i, e := range progress[:len(progress)-1] {
-		if readTotals(t, e).Completed {
+		got := readTotals(t, e)
+		if got.Completed {
 			t.Errorf("totals %d of %d are completed", i+1, len(progress))
 		}
+		fastest = max(fastest, got.Channels["email"].PerSecond)
+	}
+	if fastest < 10 {
+		t.Errorf("at most %v emails per second", fastest)
 	}
 	delivered := map[string]int{}
 	for _, e := range fake.Log() {
@@ -899,6 +910,9 @@ func TestWholeFlowOverHTTP(t *testing.T) {
 	}
 	for ch, want := range approved.Approval {
 		c := last.Channels[ch]
+		if c.PerSecond != 0 || c.PausedReason != "" {
+			t.Errorf("%s: completed with %v per second and the pause %q", ch, c.PerSecond, c.PausedReason)
+		}
 		if c.Sent != delivered[ch] || c.Sent+c.Failed != want || c.Pending+c.Sending+c.Skipped+c.Unknown != 0 {
 			t.Errorf("%s: totals %+v, %d delivered of %d approved", ch, c, delivered[ch], want)
 		}
@@ -916,8 +930,13 @@ type recentError struct {
 // totals are the data of a totals event.
 type totals struct {
 	Completed bool
-	Channels  map[string]struct{ Pending, Retrying, Sending, Sent, Failed, Skipped, Unknown int }
-	Errors    []recentError
+	Channels  map[string]struct {
+		Pending, Retrying, Sending, Sent, Failed, Skipped, Unknown int
+
+		PerSecond    float64 `json:"per_second"`
+		PausedReason string  `json:"paused_reason"`
+	}
+	Errors []recentError
 }
 
 func readTotals(t *testing.T, e event) (got totals) {
@@ -945,6 +964,9 @@ func TestEvents(t *testing.T) {
 	}
 
 	id := testdb.Campaign(t, a.pool, channel.SMS, 2)
+	if _, err := a.pool.Exec(ctx, `UPDATE send_slots SET pause_reason = 'throttled', paused_until = now() + interval '1 hour'`); err != nil {
+		t.Fatal(err)
+	}
 	// The ID may be written in capitals, and is still one campaign.
 	res := a.request("GET", "/api/campaigns/"+strings.ToUpper(id)+"/events", "")
 	if got := res.Header.Get("Content-Type"); res.StatusCode != 200 || got != "text/event-stream" {
@@ -955,15 +977,19 @@ func TestEvents(t *testing.T) {
 		t.Errorf("starts with %v", comment)
 	}
 	first, _ := stream.next()
-	if got := readTotals(t, first); got.Completed || got.Channels["sms"].Pending != 2 {
+	if got := readTotals(t, first); got.Completed || got.Channels["sms"].Pending != 2 ||
+		got.Channels["sms"].PausedReason != "throttled" || got.Channels["email"].PausedReason != "" {
 		t.Errorf("first totals %+v", got)
 	}
-	if _, err := a.pool.Exec(ctx, `UPDATE messages SET state = 'unknown'`); err != nil {
+	if _, err := a.pool.Exec(ctx, `UPDATE messages SET state = 'sent', sent_at = now() + interval '1 hour'`); err != nil {
 		t.Fatal(err)
 	}
 	rest := stream.rest()
-	if len(rest) == 0 || !readTotals(t, rest[len(rest)-1]).Completed {
-		t.Errorf("the stream ended with %v", rest)
+	if len(rest) == 0 {
+		t.Fatal("no totals after the change")
+	}
+	if last := readTotals(t, rest[len(rest)-1]); !last.Completed || last.Channels["sms"].PerSecond != 0 || last.Channels["sms"].PausedReason != "" {
+		t.Errorf("the stream ended with %+v", last)
 	}
 
 	// Finished before anyone watched.
@@ -1043,6 +1069,15 @@ func TestMessages(t *testing.T) {
 		field, _, _ := strings.Cut(query, "=")
 		if problems, _ := answer.wantError(400, "bad_input"); !slices.Equal(problems, []string{field + " invalid"}) {
 			t.Errorf("%s: problems %q", query, problems)
+		}
+	}
+	for query, want := range map[string]string{
+		"state=sent%zz": " invalid", "state=sent;channel=sms": " invalid", "stat=sent": " unknown", "State=sent": " unknown",
+		"state=sent&state=failed": "state invalid", "page=1&page=1": "page invalid",
+	} {
+		answer := a.call("GET", "/api/campaigns/"+id+"/messages?"+query, "")
+		if problems, _ := answer.wantError(400, "bad_input"); !slices.Equal(problems, []string{want}) {
+			t.Errorf("%s: problems %q, want %q", query, problems, want)
 		}
 	}
 	answerUnknown := a.call("GET", "/api/campaigns/"+unknownID+"/messages", "")

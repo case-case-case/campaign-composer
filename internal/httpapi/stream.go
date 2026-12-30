@@ -14,6 +14,7 @@ import (
 type stream struct {
 	ctx     context.Context
 	cancel  context.CancelFunc
+	r       *http.Request
 	w       http.ResponseWriter
 	control *http.ResponseController
 	limit   time.Duration
@@ -24,14 +25,12 @@ type stream struct {
 }
 
 // openStream sends the headers and a first comment, so that the browser knows at
-// once that it is connected. The caller must call close before it returns.
+// once that it is connected. The caller has to defer close right after it.
 func (a *api) openStream(w http.ResponseWriter, r *http.Request) *stream {
 	ctx, cancel := context.WithCancel(r.Context())
-	s := &stream{ctx: ctx, cancel: cancel, w: w, control: http.NewResponseController(w), limit: a.writeLimit,
+	s := &stream{ctx: ctx, cancel: cancel, r: r, w: w, control: http.NewResponseController(w), limit: a.writeLimit,
 		forget: context.AfterFunc(a.Stopping, cancel)}
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(http.StatusOK)
+	writeStreamHeader(w)
 	_ = s.comment() // a failure has cancelled ctx
 	s.pings.Go(func() {
 		ticker := time.NewTicker(a.ping)
@@ -48,7 +47,21 @@ func (a *api) openStream(w http.ResponseWriter, r *http.Request) *stream {
 	return s
 }
 
+func writeStreamHeader(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+}
+
+// close ends the stream. If the handler has panicked, the browser gets an error
+// event, because it is too late for a status. That works only if close itself is
+// deferred: recover does nothing in a function that a deferred one calls.
 func (s *stream) close() {
+	if recover() != nil {
+		logPanic(s.r)
+		e := internalError()
+		_ = s.send("error", map[string]string{"code": e.Code, "message": e.Message})
+	}
 	s.forget()
 	s.cancel()
 	s.pings.Wait() // nobody may write after the handler has returned

@@ -40,10 +40,13 @@ func (h handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(statusLeft)
 			return
 		}
-		slog.ErrorContext(r.Context(), "request failed", "route", r.Pattern, "error", err)
-		answer = &apiError{status: http.StatusInternalServerError, Code: "internal",
-			Message: "Beklenmeyen bir sorun oluştu. Tekrar deneyin."}
+		slog.ErrorContext(r.Context(), "request failed", "route", routeOf(r), "error", err)
+		answer = internalError()
 	}
+	writeError(w, answer)
+}
+
+func writeError(w http.ResponseWriter, answer *apiError) {
 	if answer.Problems == nil {
 		answer.Problems = []content.Problem{}
 	}
@@ -71,6 +74,12 @@ func explain(err error) *apiError {
 			Message: "Kampanya bu arada değişti ya da onaylandı. Son halini açıp tekrar deneyin."}
 	}
 	return nil
+}
+
+// internalError is all that a browser learns about a failure of ours.
+func internalError() *apiError {
+	return &apiError{status: http.StatusInternalServerError, Code: "internal",
+		Message: "Beklenmeyen bir sorun oluştu. Tekrar deneyin."}
 }
 
 func badInput(problems ...content.Problem) *apiError {

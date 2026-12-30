@@ -108,7 +108,7 @@ The api and the workers are Go programs backed by one PostgreSQL database. A one
 
 ## Known limitations
 
-- There is no login, so the app only listens on this computer (`127.0.0.1`), and refuses requests that another website sends from your browser.
+- There is no login, so the app only listens on this computer (`127.0.0.1`), answers only to `localhost` and its addresses, and refuses requests that another website sends from your browser. `ALLOWED_HOSTS` adds names to answer to.
 
 Not built yet:
 

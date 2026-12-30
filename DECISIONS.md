@@ -28,7 +28,7 @@
 
 **Why:** there is no login, so anyone who can reach the app can use all of it. A login is outside the scope of this project.
 
-**Cost:** it can't be opened from another device without editing `compose.yaml`.
+**Cost:** it can't be opened from another device without editing `compose.yaml` and naming the host in `ALLOWED_HOSTS` (entry 20).
 
 ## 4. A segment rule is a flat list
 
@@ -218,13 +218,15 @@ Our mock honours the key until it is restarted. For a provider that doesn't, the
 
 ## 20. Other websites can't use the app through the browser
 
-**Decision:** every route goes through Go's `http.CrossOriginProtection`. It refuses a request that can change something if the browser says that it comes from another site. A request body also has to be sent as JSON, which a plain HTML form can't do. The page may load only our own files, runs no inline scripts and can't be put into a frame.
+**Decision:** the api answers only to `localhost`, `127.0.0.1` and `[::1]`, and to the names in `ALLOWED_HOSTS`. Every request also goes through Go's `http.CrossOriginProtection`, which refuses one that can change something if the browser says that it comes from another site. A request body also has to be sent as JSON, which a plain HTML form can't do. The page may load only our own files, runs no inline scripts and can't be put into a frame.
 
 **Alternatives:** a login; a secret token in each form; nothing, because the app listens on this computer only.
 
 **Why:** listening on `127.0.0.1` keeps other computers out, but not other websites. Any page that is open in the same browser can send requests to `localhost`, and could approve a campaign or start paid calls to Claude. Browsers say where a request comes from in `Sec-Fetch-Site` or `Origin`, and a page can't change that. There is no token to keep.
 
-**Cost:** it protects against websites, not against programs on this computer: a request without these headers, such as one from `curl`, is let through. A website that makes its own domain name point to `127.0.0.1` (DNS rebinding) would count as our own page. Only a list of allowed host names would stop that, and it isn't built.
+That alone isn't enough. A website can make its own domain name point to `127.0.0.1` (DNS rebinding). The browser then takes the api for a part of that website, so the page could read customer data and approve campaigns, and nothing would look like another site. But the browser still sends the name of that website as the host, and the api doesn't answer to it.
+
+**Cost:** it protects against websites, not against programs on this computer: a request without these headers, such as one from `curl`, is let through. Whoever opens the app under another name, for example in a browser test inside Docker, has to set `ALLOWED_HOSTS` first and gets a 421 until then.
 
 ## 21. Live tracking asks the database every second and sends complete totals
 

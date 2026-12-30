@@ -12,3 +12,6 @@ func NewWithTimes(deps Deps, ping, writeLimit time.Duration) http.Handler {
 	a.ping, a.writeLimit = ping, writeLimit
 	return a.handler()
 }
+
+// LogRequests is the outer layer of New, for handlers that New doesn't have.
+var LogRequests = logRequests

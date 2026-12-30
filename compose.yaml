@@ -44,6 +44,8 @@ services:
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       # Empty means the default model.
       ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-}
+      # Empty means localhost and its addresses only.
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-}
     ports:
       # This computer only: the app has no login.
       - "127.0.0.1:${PORT:-8080}:8080"
