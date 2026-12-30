@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 
+	"campaigncomposer/internal/campaign"
 	"campaigncomposer/internal/channel"
 	"campaigncomposer/internal/content"
 	"campaigncomposer/internal/strictjson"
@@ -19,7 +20,7 @@ func (a *api) events(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if c.Status != "approved" {
+	if c.Status != campaign.StatusApproved {
 		return &apiError{status: http.StatusConflict, Code: "not_approved",
 			Message: "Kampanya henüz onaylanmadı. Gönderim onaydan sonra izlenebilir."}
 	}

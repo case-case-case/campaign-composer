@@ -217,7 +217,7 @@ func TestClaimReturnsTheMessage(t *testing.T) {
 			t.Fatalf("Claim(%s) = %d messages, %v; want 1", ch, len(messages), err)
 		}
 		got := messages[0]
-		want := queue.Message{ID: got.ID, LeaseToken: got.LeaseToken, CampaignID: campaign, Channel: ch, Attempts: 3, Rejections: 2}
+		want := queue.Message{ID: got.ID, LeaseToken: got.LeaseToken, Channel: ch, Attempts: 3}
 		if err := pool.QueryRow(ctx, `SELECT recipient, subject, body FROM messages WHERE campaign_id = $1`, campaign).
 			Scan(&want.Recipient, &want.Subject, &want.Body); err != nil {
 			t.Fatal(err)

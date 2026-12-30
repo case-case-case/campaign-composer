@@ -65,7 +65,7 @@ func (s *Service) Review(ctx context.Context, c Campaign) (Review, error) {
 		r.Description = c.Rule.Describe()
 	}
 	var err error
-	if c.Status == statusApproved {
+	if c.Status == StatusApproved {
 		r.Counts, r.SMSParts, err = s.stored(ctx, c.ID)
 	} else {
 		err = s.reviewDraft(ctx, c, &r)
@@ -105,8 +105,7 @@ func (s *Service) stored(ctx context.Context, id string) (counts audience.Counts
 	}
 	var body string
 	if _, err := pgx.ForEachRow(rows, []any{&body}, func() error {
-		parts, _ := content.SMSParts(body)
-		smsParts = max(smsParts, parts)
+		smsParts = max(smsParts, content.SMSParts(body))
 		return nil
 	}); err != nil {
 		return counts, 0, fmt.Errorf("read SMS text: %w", err)
@@ -285,8 +284,7 @@ func (f facts) samples(d content.Draft) []Sample {
 func (f facts) smsParts(body string) int {
 	most := 0
 	for _, p := range f.people[channel.SMS] {
-		parts, _ := content.SMSParts(content.Render(body, values(p)))
-		most = max(most, parts)
+		most = max(most, content.SMSParts(content.Render(body, values(p))))
 		if !content.HasVariables(body) {
 			break // the same for everyone
 		}

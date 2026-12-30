@@ -12,10 +12,10 @@ const (
 	gsmExtension = "\f^{}\\[~]|€"
 )
 
-// SMSParts says how many SMS the text takes, and whether it has a character
-// outside GSM-7, which makes every part hold less. No text takes no parts.
-func SMSParts(text string) (parts int, unicode bool) {
-	unicode = strings.ContainsFunc(text, func(r rune) bool { return gsmUnits(r) == 0 })
+// SMSParts says how many SMS the text takes. A character outside GSM-7 makes every
+// part hold less. No text takes no parts.
+func SMSParts(text string) (parts int) {
+	unicode := strings.ContainsFunc(text, func(r rune) bool { return gsmUnits(r) == 0 })
 	// Units in a message of one part, and in each part of a longer one, which
 	// also carries the header that joins them.
 	single, each, units := 160, 153, gsmUnits
@@ -36,7 +36,7 @@ func SMSParts(text string) (parts int, unicode bool) {
 	if total > 0 && total <= single {
 		parts = 1
 	}
-	return parts, unicode
+	return parts
 }
 
 // gsmUnits is the size of r in GSM-7, or 0 if it has no place there.

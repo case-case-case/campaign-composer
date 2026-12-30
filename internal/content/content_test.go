@@ -225,31 +225,29 @@ func TestSMSParts(t *testing.T) {
 	tests := []struct {
 		name, text string
 		parts      int
-		unicode    bool
 	}{
-		{"nothing", "", 0, false},
-		{"160 basic", r("a", 160), 1, false},
-		{"161 basic", r("a", 161), 2, false},
-		{"306 basic", r("a", 306), 2, false},
-		{"307 basic", r("a", 307), 3, false},
-		{"70 other", r("ş", 70), 1, true},
-		{"71 other", r("ş", 71), 2, true},
-		{"134 other", r("ş", 134), 2, true},
-		{"135 other", r("ş", 135), 3, true},
-		{"80 two-unit", r("€", 80), 1, false},
-		{"81 two-unit", r("€", 81), 2, false},
+		{"nothing", "", 0},
+		{"160 basic", r("a", 160), 1},
+		{"161 basic", r("a", 161), 2},
+		{"306 basic", r("a", 306), 2},
+		{"307 basic", r("a", 307), 3},
+		{"70 other", r("ş", 70), 1},
+		{"71 other", r("ş", 71), 2},
+		{"134 other", r("ş", 134), 2},
+		{"135 other", r("ş", 135), 3},
+		{"80 two-unit", r("€", 80), 1},
+		{"81 two-unit", r("€", 81), 2},
 		// 306 units would fit two parts if a character could be split.
-		{"two-unit on a basic boundary", r("a", 152) + "€" + r("a", 152), 3, false},
-		{"two-unit before a basic boundary", r("a", 151) + "€" + r("a", 153), 2, false},
-		{"emoji on a unicode boundary", r("ş", 66) + "😀" + r("ş", 66), 3, true},
-		{"emoji before a unicode boundary", r("ş", 65) + "😀" + r("ş", 67), 2, true},
-		{"35 emoji", r("😀", 35), 1, true},
-		{"36 emoji", r("😀", 36), 2, true},
+		{"two-unit on a basic boundary", r("a", 152) + "€" + r("a", 152), 3},
+		{"two-unit before a basic boundary", r("a", 151) + "€" + r("a", 153), 2},
+		{"emoji on a unicode boundary", r("ş", 66) + "😀" + r("ş", 66), 3},
+		{"emoji before a unicode boundary", r("ş", 65) + "😀" + r("ş", 67), 2},
+		{"35 emoji", r("😀", 35), 1},
+		{"36 emoji", r("😀", 36), 2},
 	}
 	for _, tt := range tests {
-		parts, unicode := content.SMSParts(tt.text)
-		if parts != tt.parts || unicode != tt.unicode {
-			t.Errorf("%s: got %d %v, want %d %v", tt.name, parts, unicode, tt.parts, tt.unicode)
+		if parts := content.SMSParts(tt.text); parts != tt.parts {
+			t.Errorf("%s: got %d, want %d", tt.name, parts, tt.parts)
 		}
 	}
 }
@@ -258,24 +256,21 @@ func TestSMSAlphabet(t *testing.T) {
 	const basic = "@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !\"#¤%&'()*+,-./0123456789:;<=>?" +
 		"¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà"
 	const twoUnits = "^{}\\[~]|€\f"
-	for _, c := range basic + twoUnits {
-		if _, unicode := content.SMSParts(string(c)); unicode {
-			t.Errorf("%q should be in GSM-7", c)
-		}
-	}
-	for _, c := range "çğĞşŞıİâî’“”…`\t" {
-		if _, unicode := content.SMSParts(string(c)); !unicode {
-			t.Errorf("%q should not be in GSM-7", c)
-		}
-	}
+	// GSM-7 has 160 units in one SMS, and with any other character only 70 fit.
+	parts := func(c rune, n int) int { return content.SMSParts(strings.Repeat(string(c), n)) }
 	for _, c := range basic {
-		if parts, _ := content.SMSParts(strings.Repeat(string(c), 160)); parts != 1 {
-			t.Errorf("%q should take one unit", c)
+		if parts(c, 160) != 1 || parts(c, 161) != 2 {
+			t.Errorf("%q should be in GSM-7 and take one unit", c)
 		}
 	}
 	for _, c := range twoUnits {
-		if parts, _ := content.SMSParts(strings.Repeat(string(c), 81)); parts != 2 {
-			t.Errorf("%q should take two units", c)
+		if parts(c, 80) != 1 || parts(c, 81) != 2 {
+			t.Errorf("%q should be in GSM-7 and take two units", c)
+		}
+	}
+	for _, c := range "çğĞşŞıİâî’“”…`\t" {
+		if parts(c, 70) != 1 || parts(c, 71) != 2 {
+			t.Errorf("%q should not be in GSM-7", c)
 		}
 	}
 }

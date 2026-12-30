@@ -14,13 +14,13 @@ import (
 	"campaigncomposer/internal/channel"
 )
 
-// Message is one message as it was when it was claimed. Attempts and Rejections
-// don't follow later changes.
+// Message is one message as it was when it was claimed. Attempts doesn't follow
+// later changes.
 type Message struct {
-	ID, CampaignID, Recipient, Subject, Body, LeaseToken string
+	ID, Recipient, Subject, Body, LeaseToken string
 
-	Channel              channel.Channel
-	Attempts, Rejections int
+	Channel  channel.Channel
+	Attempts int
 }
 
 // Queue remembers nothing between calls, so any number of processes can share
@@ -95,7 +95,7 @@ func (q *Queue) Claim(ctx context.Context, ch channel.Channel, n int) ([]Message
 			FROM due WHERE m.id = due.id AND due.used < $4
 			RETURNING m.*, due.turn, due.since
 		)
-		SELECT id, campaign_id, recipient, subject, body, lease_token, channel, attempts, rejections
+		SELECT id, recipient, subject, body, lease_token, channel, attempts
 		FROM claimed ORDER BY turn, since`,
 		ch, n, q.Lease, q.MaxAttempts, reasonUsedUp)
 	if err != nil {

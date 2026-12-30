@@ -39,7 +39,7 @@ func (r *recorder) WriteMessages(ctx context.Context, request llm.MessagesReques
 // ended is generate.Runner's OnCall.
 func (r *recorder) ended(name, result string) {
 	r.last.result = result
-	if name == "segment" {
+	if name == generate.SegmentCall {
 		r.segments = append(r.segments, r.last)
 	} else {
 		r.messages = append(r.messages, r.last)
@@ -49,11 +49,11 @@ func (r *recorder) ended(name, result string) {
 // status says how a segment call ended.
 func (c call) status() Status {
 	switch c.result {
-	case "ok":
+	case generate.ResultOK:
 		return Campaign
-	case "not_a_campaign":
+	case generate.ResultNotACampaign:
 		return NotCampaign
-	case "invalid_output":
+	case generate.ResultInvalidOutput:
 		return Unusable
 	}
 	return Failed
@@ -61,7 +61,7 @@ func (c call) status() Status {
 
 // readable reports whether there is an answer that the app has read.
 func (c call) readable() bool {
-	return c.err == nil && len(c.out) <= llm.MaxOutput && (c.result == "ok" || c.result == "invalid_output")
+	return c.err == nil && len(c.out) <= llm.MaxOutput && (c.result == generate.ResultOK || c.result == generate.ResultInvalidOutput)
 }
 
 // own is the model's first answer to each of the two questions. The texts are

@@ -60,7 +60,7 @@ func (s *Service) approve(ctx context.Context, tx pgx.Tx, key pgtype.UUID, revis
 	if c.Revision != revision {
 		return Approval{}, ErrConflict
 	}
-	if c.Status == statusApproved {
+	if c.Status == StatusApproved {
 		counts, err := storedCounts(ctx, tx, key)
 		return Approval{SMS: counts.SMS, Email: counts.Email}, err
 	}

@@ -21,9 +21,13 @@ import (
 	"campaigncomposer/internal/segment"
 )
 
+// Values of Campaign.Status, as the table spells them.
 const (
-	statusApproved = "approved"
+	StatusDraft    = "draft"
+	StatusApproved = "approved"
+)
 
+const (
 	// maxText is how much of a message field is stored. Text over its sending
 	// limit is stored too, because the marketer may still be typing.
 	maxText = 10_000
@@ -71,7 +75,7 @@ type Campaign struct {
 	Draft       content.Draft     `json:"draft"`
 	// Revision goes up with every change, but not with the approval.
 	Revision   int        `json:"revision"`
-	Status     string     `json:"status"` // "draft" or "approved"
+	Status     string     `json:"status"` // StatusDraft or StatusApproved
 	CreatedAt  time.Time  `json:"created_at"`
 	ApprovedAt *time.Time `json:"approved_at"`
 }
