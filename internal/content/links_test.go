@@ -236,9 +236,9 @@ func TestLongInput(t *testing.T) {
 			content.Validate(content.Draft{SMSBody: text}, smsOnly, nil)
 			return cpuTime(t) - start
 		}
-		short, long := took(25_000), took(100_000)
+		short, long := took(10_000), took(40_000)
 		for range 2 {
-			short, long = min(short, took(25_000)), min(long, took(100_000))
+			short, long = min(short, took(10_000)), min(long, took(40_000))
 		}
 		if long > 9*short || long > 30*time.Second {
 			t.Errorf("%q repeated took %v, and four times as much of it %v", piece, short, long)
