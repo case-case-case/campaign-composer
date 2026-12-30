@@ -84,12 +84,29 @@ Browser (Vue) ──HTTP and SSE──> api ──> Claude API or mock LLM
 ## Tests and evals
 
 ```sh
+make test        # all tests: the next three, one after the other
 make test-go     # the Go tests, with a temporary PostgreSQL
 make test-web    # types, tests and production build of the web app
+make test-e2e    # the whole flow in a browser
 make eval        # how well the model reads 31 Turkish requests
 ```
 
-They need Docker and make, and no API key. Some Go tests measure time, so the packages are tested one after the other. On a very busy computer they can still fail. No test calls the real Claude API.
+They need make and Docker with Compose 2.24.4 or newer, and no API key. On a MacBook with an M3 processor, 8 GB of memory for Docker and other programs open, `make test` takes a little over 3 minutes. The first run takes about 5 minutes, plus the download of about 1.5 GB of images.
+
+If one part of `make test` fails, the others still run. The last lines say what passed:
+
+```
+  Images           2 s  ready
+  Go tests       159 s  passed
+  Web tests        6 s  passed
+  Browser test    24 s  passed
+Everything passed.
+```
+
+- **The browser test** starts the app from `compose.yaml` and compares the numbers on the page with the log of the mock provider. If it fails, `e2e/results/` has a screenshot and a trace, which you can open on [trace.playwright.dev](https://trace.playwright.dev).
+- **No test calls the real Claude API**, also not if you have set a key.
+- **Some Go tests measure time**, so nothing else runs beside them, and the packages are tested one after the other. On a very busy computer they can still fail.
+- **A running app isn't touched.** Every run has containers and images of its own, and removes them at the end, also after Ctrl-C. What stays makes the next run fast: the downloaded images, Docker's build cache, and two volumes with Go's modules and builds. That is about 7 GB, and half of it is the image with the browser (`docker image rm mcr.microsoft.com/playwright:v1.66.1-noble`).
 
 The evals compare the people whom a rule selects with the people we expect. So far:
 

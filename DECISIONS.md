@@ -330,3 +330,15 @@ So a brief costs about 0.05 USD, and about twice that if both answers need a sec
 **Why:** there are three pages, and they share almost nothing: each one loads what it shows from the server. A store would be one more place that can disagree with the server. The HTML elements already bring what a form needs. An example is `<dialog>`: the browser makes the page behind it unreachable, and gives the focus back at the end. With few packages there is also less to update.
 
 **Cost:** we write and test things that a library has, such as the table that turns into blocks on a phone. With many more pages, a library would probably pay off.
+
+## 29. Every test run has an environment of its own
+
+**Decision:** `make test` builds all images together, and then runs the Go tests, the web tests and the browser test one after the other. Every run gives its containers and images names of its own, publishes no port, and removes them at the end, also after Ctrl-C. The browser test starts the app from `compose.yaml` itself, with a second file on top and the usual faults of the provider.
+
+**Alternatives:** the parts side by side; one fixed name for all runs; a separate Compose file for the browser test; a provider without faults.
+
+**Why:** some worker tests measure time, and failed when something else kept the computer busy. With one fixed name, the end of one run removed the containers of another. A second description of the app would drift apart from the real one, and the faults are what the app is built for.
+
+A real model costs money, so the second file sets an empty key. Every browser test checks this with a made-up key: if the api got it, the test would stop before asking for a text.
+
+**Cost:** a run takes longer than side by side. The faults are random, so the browser test only checks that the numbers add up to what was approved, and that the provider's log agrees, except for messages that the page itself calls unclear. The browser image is a download of about 1 GB. The build cache stays, for a fast next run. After `kill -9`, the containers stay.

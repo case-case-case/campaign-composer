@@ -2,6 +2,8 @@
 web/dist/*
 !web/dist/.gitkeep
 web/node_modules/
+e2e/node_modules/
+e2e/results/
 
 .env
 .superpowers/

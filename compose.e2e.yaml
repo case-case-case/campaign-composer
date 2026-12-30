@@ -1,0 +1,38 @@
+# The browser test, on top of compose.yaml, so that it tests the app as it is
+# started for real. scripts/test.sh gives every run its own project name.
+services:
+  # Without a name of its own the image is named after the project, so the image
+  # of a running app stays as it is.
+  setup:
+    image: !reset null
+    # scripts/test.sh has just built it.
+    pull_policy: never
+
+  api:
+    image: ${COMPOSE_PROJECT_NAME}-setup
+    environment:
+      # Always the mock model, whatever .env or the shell says: Claude costs money.
+      ANTHROPIC_API_KEY: ""
+      ANTHROPIC_MODEL: ""
+      # The browser reaches the api by the name of its service.
+      ALLOWED_HOSTS: api
+    ports: !reset []
+
+  mock-provider:
+    image: ${COMPOSE_PROJECT_NAME}-setup
+    # The default faults: this is how the app runs.
+    environment:
+      MOCK_MIN_DELAY: ""
+      MOCK_MAX_DELAY: ""
+      MOCK_SLOW_RATE: ""
+      MOCK_ERROR_RATE: ""
+      MOCK_THROTTLE_RATE: ""
+      MOCK_DROP_RATE: ""
+      MOCK_LIMIT: ""
+
+  worker:
+    image: ${COMPOSE_PROJECT_NAME}-setup
+
+  browser:
+    build: ./e2e
+    init: true

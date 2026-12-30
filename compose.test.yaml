@@ -1,4 +1,5 @@
-# Separate project name, so tests never touch the running app's containers or volumes.
+# Start it with "make test-go" or "make test-web": scripts/test.sh gives every run a
+# project name of its own, so that it never touches the app or another run.
 name: campaign-composer-test
 
 services:
@@ -18,6 +19,8 @@ services:
 
   go-test:
     image: golang:1.26
+    # Ends at once when it is stopped; the first process of a container ignores that.
+    init: true
     working_dir: /src
     # Some tests measure time, and compiling or another package beside them would
     # slow them down. So everything is compiled first, and then the tests of one
@@ -44,10 +47,15 @@ services:
     build:
       context: .
       target: web-source
-    # It needs none, and `make test-go` removes the network of this project.
+    init: true
     network_mode: none
     command: sh -c "npm run check && npm test && npm run build"
 
+# Shared by all runs, so that the next one is fast. scripts/test.sh creates them.
 volumes:
   go-mod:
+    name: campaign-composer-test_go-mod
+    external: true
   go-build:
+    name: campaign-composer-test_go-build
+    external: true

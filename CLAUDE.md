@@ -3,8 +3,10 @@
 ## Commands
 
 - `make up` / `make down`: start and stop the app (`PORT` changes the host port, default 8080)
-- `make test-go`: all Go tests in Docker; narrow with `PKG=./internal/db RUN=TestName`. One run at a time, because all runs share one Compose project
-- `make test-web`: type check, tests and production build of the web app in Docker
+- `make test`: all tests in Docker, one part after the other, with a summary at the end
+- `make test-go`: only the Go tests; narrow with `PKG=./internal/db RUN=TestName`. Several runs don't disturb each other, but the tests that measure time need a quiet computer
+- `make test-web`: only type check, tests and production build of the web app
+- `make test-e2e`: only the browser test, always with the mock model. If a test in the browser fails, its trace and screenshot are in `e2e/results/`
 - `make eval`: measures how well the model reads the briefs in `evals/cases.json`. Without a key it asks the mock; with one it only prints how many calls it would make, unless `EVAL_CONFIRM=yes` is typed behind it
 - `go vet ./...`: quick local check
 - `npm run dev` in `web/`, after `npm ci`: the web app with live reload, for the app on port 8080 (needs Node 24)
@@ -66,8 +68,10 @@ Web app:
 
 Everything else:
 
-- `Makefile`: the commands above; `compose.yaml`: the app; `compose.test.yaml`: the tests; `compose.eval.yaml`: the evals; `Dockerfile`: one image for all programs; `.env.example`: every setting
+- `Makefile`: the commands above; `compose.yaml`: the app; `compose.test.yaml`: the Go and web tests; `compose.e2e.yaml`: what the browser test changes in `compose.yaml`; `compose.eval.yaml`: the evals; `Dockerfile`: one image for all programs; `.env.example`: every setting
 - `evals/`: the cases, how a person checks them, and the results. Only the person who has checked every expected answer sets `checked_by_person`
+- `scripts/test.sh`: behind every `make test…`: builds the images, runs the parts under project names of their own, removes their containers, networks and images, and sums up
+- `e2e/`: the browser test (Playwright with Chromium). The version in `e2e/package.json` and in `e2e/Dockerfile` must be the same
 - `scripts/collect-sessions.sh`: copies AI session logs and masks keys and personal details; `ai-sessions/`: how that works, and the place for the logs
 - `README.md`: for a first look; `docs/details.md`: the API flow with `curl`, audience rules, mocks, tracking, metrics
 - `DECISIONS.md`: every choice with its alternatives, reason and cost. Code comments name entries by number

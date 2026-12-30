@@ -18,5 +18,8 @@ export default defineConfig({
     include: ['src/**/*.test.ts'],
     setupFiles: ['src/testing/setup.ts'],
     restoreMocks: true,
+    // The usual 5 seconds are too short on a busy computer. This hides nothing: the
+    // tests wait for a state, not for a time.
+    testTimeout: 30_000,
   },
 })

@@ -1,9 +1,10 @@
-COMPOSE_TEST = docker compose -f compose.test.yaml
 COMPOSE_EVAL = EVAL_USER=$$(id -u):$$(id -g) docker compose -f compose.eval.yaml
+# Which Go tests to run, for "make test-go".
 PKG ?= ./...
 RUN ?=
+export PKG RUN
 
-.PHONY: up down test-go test-web eval
+.PHONY: up down test test-go test-web test-e2e eval
 
 up:
 	docker compose up -d --build --wait
@@ -11,14 +12,20 @@ up:
 down:
 	docker compose down
 
-# Removes the test containers afterwards and keeps the exit status of the tests.
+# All tests, or one part of them. Each run has its own containers and removes them.
+test:
+	@sh scripts/test.sh
+
 test-go:
-	$(COMPOSE_TEST) run --rm go-test $(PKG) $(if $(RUN),-run '$(RUN)'); \
-	status=$$?; $(COMPOSE_TEST) down; exit $$status
+	@sh scripts/test.sh go
 
 # Type check, tests and a production build of the web app.
 test-web:
-	$(COMPOSE_TEST) run --rm --build --no-deps web-test
+	@sh scripts/test.sh web
+
+# The whole flow in a browser, with the mock model.
+test-e2e:
+	@sh scripts/test.sh e2e
 
 # Asks the mock or, with a key, Claude. Claude costs money and needs a yes that is
 # typed behind "make eval": one in .env or in the shell would confirm every later

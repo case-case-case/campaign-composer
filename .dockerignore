@@ -4,6 +4,10 @@
 ai-sessions
 docs
 evals
+e2e
+scripts
+compose*.yaml
+*.md
 web/node_modules
 web/dist/*
 !web/dist/.gitkeep

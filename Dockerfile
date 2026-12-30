@@ -14,7 +14,9 @@ RUN go mod download
 COPY . .
 # web/embed.go puts it into the binaries.
 COPY --from=web /web/dist/ ./web/dist/
-RUN CGO_ENABLED=0 go build -trimpath -o /out/ ./cmd/...
+# The compile cache is deleted in the same step. Otherwise every change of the code
+# would leave a whole one behind in Docker's build cache.
+RUN GOCACHE=/tmp/go-build CGO_ENABLED=0 go build -trimpath -o /out/ ./cmd/... && rm -rf /tmp/go-build
 
 FROM alpine:3.22
 COPY --from=build /out/ /app/
