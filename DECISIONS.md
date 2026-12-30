@@ -275,8 +275,9 @@ The page does decide when to ask: it blocks the approval while something isn't s
 **Decision:** the web app keeps apart what is typed, what the server has confirmed, and requests that got no answer. After a lost answer or a 409 it loads the campaign and compares it with them, one part at a time: the brief, the audience, the channels and each text.
 
 - If the server has a value that it had before, or that we have typed or sent, nobody else has changed that part. What is typed stays on the screen, and is saved.
-- Any other value comes from somebody else. The screen takes it, and the page says so. A text that was typed there is shown in a notice, so that it can be copied.
-- With another brief or an approval, nothing that was typed belongs to the campaign any more. All of it goes into the notice, also if it was our own request that only arrived late.
+- Any other value comes from somebody else. The screen takes it, and a notice names the part. A text that was typed there is shown in the notice, so that it can be copied.
+- The audience and the text belong to their brief. With another brief, what was typed for them goes into the notice, also if it was our own brief that only arrived late. A newer brief that is being typed stays in its field then, as not applied.
+- After an approval, everything that was typed goes into the notice, also if it was our own approval that only arrived late.
 
 One function without side effects decides this, `web/src/compare.ts`. Its test goes through every combination.
 

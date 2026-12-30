@@ -99,8 +99,10 @@ function closeConflict() {
 watch(draft.saveState, (state) => {
   if (state === 'saving' && !running.value) generator.error.value = ''
 })
-watch(loadError, (now) => {
-  if (!now) briefProblem.value = ''
+// Once the campaign can be read again, or has another brief, the page shows
+// whether ours was applied.
+watch([loadError, () => campaign.value?.brief], ([error]) => {
+  if (!error) briefProblem.value = ''
 })
 
 /* Generating ----------------------------------------------------------------- */

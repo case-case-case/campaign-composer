@@ -300,6 +300,7 @@ describe('a change by somebody else', () => {
     await pause(600)
     expect(draft.conflict.value).toMatchObject({
       message: 'Kampanya başka bir yerde değiştirildi',
+      changed: ['sms_body'],
       texts: [{ field: 'sms_body', text: 'benim metnim' }],
       parts: [],
     })
@@ -390,6 +391,7 @@ describe('a change by somebody else', () => {
     await pause(600)
     expect(draft.conflict.value?.texts.map((t) => t.text)).toEqual(['ilk', 'ikinci'])
     expect(draft.conflict.value?.parts).toEqual(['rule', 'channels'])
+    expect(draft.conflict.value?.changed).toEqual(['rule', 'channels', 'sms_body'])
   })
 
   it('is one also with the text of a save that was refused for it', async () => {
@@ -493,7 +495,7 @@ describe('a request of ours that arrives late', () => {
   })
 
   // A2
-  it('a brief: what was typed since then is shown, not dropped', async () => {
+  it('a brief: a newer one stays in its field, and what was typed for the old one is shown', async () => {
     const { api, draft } = await open()
     draft.form.brief = 'İlk istek'
     api.once('PATCH', noConnection)
@@ -502,12 +504,14 @@ describe('a request of ours that arrives late', () => {
     draft.form.brief = 'Daha yeni istek'
     elsewhere(api, { brief: 'İlk istek', rule: null }, { sms_body: '', email_subject: '', email_body: '' })
     await pause(600)
-    expect(draft.conflict.value?.texts).toEqual([
-      { field: 'brief', text: 'Daha yeni istek' },
-      { field: 'sms_body', text: 'eski isteğe yazılan' },
-    ])
+    expect(draft.conflict.value?.texts).toEqual([{ field: 'sms_body', text: 'eski isteğe yazılan' }])
     expect(draft.conflict.value?.message).not.toContain('başka bir yerde')
-    expect(draft.form).toMatchObject({ brief: 'İlk istek', rule: null, sms_body: '' })
+    expect(draft.form).toMatchObject({ brief: 'Daha yeni istek', rule: null, sms_body: '' })
+    expect(draft.briefChanged.value).toBe(true)
+
+    // It can be applied from there.
+    expect(await draft.saveBrief()).toBe('done')
+    expect(api.state.campaign.brief).toBe('Daha yeni istek')
   })
 
   it('a brief: the audience does not vanish without a word if nothing was typed', async () => {

@@ -23,6 +23,10 @@ describe('BriefForm', () => {
     await form.get('[data-testid="brief"]').setValue('Yeni istek')
     expect(form.text()).toContain('henüz uygulanmadı')
     expect(form.get('[data-testid="generate"]').text()).toBe('İsteği uygula ve yeniden oluştur')
+    // Only if there is something below that belongs to the old one.
+    expect(form.text()).not.toContain('önceki isteğe ait')
+    await form.setProps({ second: true })
+    expect(form.text()).toContain('önceki isteğe ait')
   })
 
   it('can take a change back', async () => {

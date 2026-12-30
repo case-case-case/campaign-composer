@@ -11,11 +11,13 @@ const emit = defineEmits<{ close: [] }>()
 
 const id = useId()
 const result = ref<{ index: number; words: string } | null>(null)
-const names: Record<Conflict['texts'][number]['field'], string> = {
-  brief: 'Kampanya isteği',
+const names: Record<Conflict['changed'][number], string> = {
+  brief: 'kampanya isteği',
+  rule: 'hedef kitle',
+  channels: 'kanallar',
   sms_body: 'SMS metni',
-  email_subject: 'E-posta konusu',
-  email_body: 'E-posta metni',
+  email_subject: 'e-posta konusu',
+  email_body: 'e-posta metni',
 }
 const lost: Record<Conflict['parts'][number], string> = {
   rule: 'Hedef kitledeki değişikliğiniz uygulanmadı.',
@@ -38,6 +40,7 @@ async function copy(index: number, text: string) {
   <div id="conflict" class="note stack" role="group" tabindex="-1" :aria-labelledby="`${id}-title`">
     <h2 :id="`${id}-title`">{{ conflict.message }}</h2>
     <p>{{ conflict.details }}</p>
+    <p v-if="conflict.changed.length > 0">Değişen: {{ conflict.changed.map((field) => names[field]).join(', ') }}.</p>
     <ul v-if="conflict.parts.length > 0">
       <li v-for="part in conflict.parts" :key="part"><strong>{{ lost[part] }}</strong></li>
     </ul>

@@ -10,7 +10,8 @@ function known(typed: Partial<Form> = {}, sent: Sent[] = [], generated: Field[] 
   return { saved: start, typed: { ...start, ...typed }, sent, generated }
 }
 const edit = (values: Partial<Form>): Sent => ({ values })
-const brief = (words: string, over: Partial<Form> = {}): Sent => ({ values: { ...cleared, brief: words }, over: { ...start, ...over } })
+const brief = (words: string, over: Partial<Form> = {}): Sent => ({ values: { ...cleared, brief: words }, over: { ...start, brief: words, ...over } })
+const afterBrief = (words: string, more: Partial<Form> = {}): Form => ({ ...start, ...cleared, brief: words, ...more })
 
 describe('one text', () => {
   // The server had "eski" before. `sent` are saves without an answer, oldest first.
@@ -75,7 +76,6 @@ describe('several parts', () => {
 
 describe('the brief', () => {
   const typed = { sms_body: 'yeni' }
-  const afterBrief = (words: string, more: Partial<Form> = {}): Form => ({ ...start, ...cleared, brief: words, ...more })
 
   it.each<[string, Known, Form, Partial<Form>, Field[], Field[]]>([
     ['one that is being typed stays, whatever else changes',
@@ -99,12 +99,15 @@ describe('the brief', () => {
     ['ours has not arrived',
       known({ brief: 'yeni istek', ...typed }, [brief('yeni istek')]), start,
       { ...start, brief: 'yeni istek', sms_body: 'yeni' }, [], []],
-    ['ours arrives late: what was typed since then goes',
+    ['ours arrives late: what was typed for the old one goes, a newer brief stays',
       known({ brief: 'daha yeni istek', channels: ['sms'], ...typed }, [brief('yeni istek')]), afterBrief('yeni istek'),
-      afterBrief('yeni istek'), [], ['brief', 'channels', 'sms_body']],
+      { ...afterBrief('yeni istek'), brief: 'daha yeni istek' }, [], ['channels', 'sms_body']],
     ['ours arrives late, after it was taken back',
       known({}, [brief('yeni istek')]), afterBrief('yeni istek'),
-      afterBrief('yeni istek'), [], ['brief']],
+      { ...afterBrief('yeni istek'), brief: 'istek' }, [], []],
+    ['ours arrives late, and somebody else has written a text for it: a newer brief stays',
+      known({ brief: 'daha yeni istek' }, [brief('yeni istek')]), afterBrief('yeni istek', { sms_body: 'onların' }),
+      { ...afterBrief('yeni istek', { sms_body: 'onların' }), brief: 'daha yeni istek' }, ['sms_body'], []],
     ['ours has arrived: what was on the screen then was given up',
       known({ brief: 'yeni istek', rule: rule('?'), ...typed }, [brief('yeni istek', { rule: rule('?') })]), afterBrief('yeni istek'),
       afterBrief('yeni istek'), [], ['sms_body']],
@@ -127,6 +130,7 @@ describe('an approved campaign', () => {
     ['before our text', known({ sms_body: 'yeni' }), start, ['sms_body']],
     ['with an older text of ours', known({ sms_body: 'yeni 2' }, [edit({ sms_body: 'yeni' })]), { ...start, sms_body: 'yeni' }, ['sms_body']],
     ['with a text that we have typed back', known({}, [edit({ sms_body: 'yeni' })]), { ...start, sms_body: 'yeni' }, ['sms_body']],
+    ['with a late brief of ours, before a newer one', known({ brief: 'daha yeni istek' }, [brief('yeni istek')]), afterBrief('yeni istek'), ['brief']],
     ['before our brief, rule and channels', known({ brief: 'yeni istek', rule: rule('Bursa'), channels: ['sms'] }), start, ['brief', 'rule', 'channels']],
   ])('%s: the screen shows what was approved', (_, now, server, lost) => {
     const result = compare(now, server, true)

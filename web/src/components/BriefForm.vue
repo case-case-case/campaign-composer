@@ -3,7 +3,10 @@ import { computed } from 'vue'
 import { formatNumber } from '../format'
 import { same } from '../same'
 
-/** `saved` is the brief that the campaign has now, and empty for a new one. */
+/**
+ * `saved` is the brief that the campaign has now, and empty for a new one.
+ * `second` means that there is an audience for it already.
+ */
 const props = defineProps<{
   saved?: string
   action: string
@@ -41,7 +44,8 @@ function submit() {
     <p v-if="problem" id="brief-problem" class="problem">{{ problem }}</p>
     <p id="brief-hint" class="quiet">
       <template v-if="changed && !isNew">
-        Bu değişiklik henüz uygulanmadı. Aşağıdaki hedef kitle ve mesajlar önceki isteğe ait.
+        Bu değişiklik henüz uygulanmadı.
+        <template v-if="second">Aşağıdaki hedef kitle ve mesajlar önceki isteğe ait.</template>
       </template>
       <template v-else>
         Kime, ne göndermek istediğinizi yazın.

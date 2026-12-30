@@ -51,8 +51,8 @@ export interface Comparison {
  * one save can hold our change and one of theirs.
  *
  * What is typed stays on the screen as long as nobody else has changed that
- * field. With another brief or an approval nothing of it belongs to the campaign
- * any more, whoever that came from.
+ * field. The audience and the text belong to their brief, so another brief takes
+ * them away, whoever it came from. An approval takes everything.
  */
 export function compare({ saved, typed, sent, generated }: Known, server: Form, approved: boolean): Comparison {
   const result: Comparison = { form: { ...typed }, saved: { ...saved }, theirs: [], lost: [] }
@@ -67,12 +67,12 @@ export function compare({ saved, typed, sent, generated }: Known, server: Form, 
       copy(server, field, result.form, result.saved)
     } else if (has(typed[field])) {
       copy(typed, field, result.saved) // as it was typed, so that it isn't sent again
-    } else if (isOurs && !newBrief && !approved) {
+    } else if (isOurs && !approved && (!newBrief || field === 'brief')) {
       if (!has(saved[field])) copy(server, field, result.saved)
     } else {
       copy(server, field, result.form, result.saved)
       if (!isOurs) result.theirs.push(field)
-      if (wasTyped(field) && !(agreed && field !== 'brief' && same(typed[field], agreed[field]))) result.lost.push(field)
+      if (wasTyped(field) && !(agreed && same(typed[field], agreed[field]))) result.lost.push(field)
     }
   }
   return result

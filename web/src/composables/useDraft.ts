@@ -11,7 +11,7 @@ import {
   type Review,
   type TextField,
 } from '../api'
-import { cleared, compare, formOf, type Field, type Form, type Sent } from '../compare'
+import { cleared, compare, fields, formOf, type Field, type Form, type Sent } from '../compare'
 import { canonical, same } from '../same'
 
 /** How long typing has to stop before a save. */
@@ -35,6 +35,8 @@ const parts = Object.keys(reportedAs) as Part[]
 export interface Conflict {
   message: string
   details: string
+  /** What somebody else has changed. */
+  changed: Field[]
   /** What was typed and isn't on the page any more. */
   texts: { field: TextField | 'brief'; text: string }[]
   parts: ('rule' | 'channels')[]
@@ -45,7 +47,7 @@ const frozen = 'Mesajlar sunucuda kayıtlı olan metinle oluşturuldu ve artık 
 const notices = {
   changed: { message: 'Kampanya başka bir yerde değiştirildi', details: latest },
   /** Our own brief, after we had given up on it. */
-  lateBrief: { message: 'Önceki isteğiniz geç de olsa uygulandı', details: `Eski hedef kitle ve metinler silindi. ${latest}` },
+  lateBrief: { message: 'Önceki isteğiniz geç de olsa uygulandı', details: 'Eski hedef kitle ve metinler onunla birlikte silindi.' },
   approved: { message: 'Kampanya başka bir yerde onaylandı', details: frozen },
   /** Perhaps our own approval, after we had given up on it. */
   lateApproval: { message: 'Kampanya siz yazarken onaylandı', details: frozen },
@@ -188,6 +190,7 @@ export function useDraft(id: string) {
       const isLost = (field: Field) => found.lost.includes(field)
       conflict.value = {
         ...notices[notice],
+        changed: notice === 'changed' ? fields.filter((f) => found.theirs.includes(f) || conflict.value?.changed.includes(f)) : [],
         texts: [
           ...(conflict.value?.texts ?? []),
           ...(['brief', ...textFields] as const).filter(isLost).map((field) => ({ field, text: known.typed[field] })),

@@ -461,7 +461,7 @@ describe('a request of ours that arrives late', () => {
   })
 
   // A2
-  it('a brief: shows the text and the newer brief, and that nothing of them is in the campaign', async () => {
+  it('a brief: keeps the newer one as not applied, and shows the text for the old one', async () => {
     vi.useFakeTimers()
     const api = fakeApi(finished())
     const { page } = await openApp(path)
@@ -479,8 +479,14 @@ describe('a request of ours that arrives late', () => {
     Object.assign(api.state.campaign, { brief: 'İlk istek', revision: 4 })
     await vi.advanceTimersByTimeAsync(600)
     expect(page.text()).toContain('Önceki isteğiniz geç de olsa uygulandı')
-    expect(page.findAll('textarea').filter((t) => t.element.readOnly).map((t) => t.element.value)).toEqual(['Daha yeni istek', 'eski isteğe yazılan'])
-    expect(valueOf(page, brief)).toBe('İlk istek')
+    expect(page.text()).not.toContain('İstek henüz uygulanmadı')
+    expect(page.findAll('textarea').filter((t) => t.element.readOnly).map((t) => t.element.value)).toEqual(['eski isteğe yazılan'])
+    expect(valueOf(page, brief)).toBe('Daha yeni istek')
+    expect(page.text()).toContain('Bu değişiklik henüz uygulanmadı.')
+    expect(page.text()).not.toContain('kampanyanın son hali') // the field doesn't show it
+    expect(page.text()).not.toContain('Aşağıdaki hedef kitle ve mesajlar') // there are none
+    expect(page.text()).not.toContain('Değişen:')
+    expect(page.get(generate).text()).toBe('İsteği uygula ve yeniden oluştur')
     expect(asksBeforeReload()).toBe(true)
     expect(page.text()).toContain('Hedef kitle henüz belli değil')
   })
@@ -500,6 +506,7 @@ describe('a save by somebody else that holds our change and more', () => {
     await flushPromises()
     expect(isOpen(page, 'Kampanya onaylansın mı?')).toBe(false)
     expect(page.text()).toContain('Kampanya başka bir yerde değiştirildi')
+    expect(page.text()).toContain('Değişen: SMS metni.')
     expect(valueOf(page, sms)).toBe('hiç görülmemiş metin')
     expect(api.sent('APPROVE')).toHaveLength(0)
   })
@@ -552,7 +559,7 @@ describe('a campaign that somebody else approves', () => {
     api.state.campaign.status = 'approved'
     await vi.advanceTimersByTimeAsync(600)
     expect(page.findAll('textarea').map((t) => t.element.value)).toEqual(['Yeni istek', 'geç kaldı'])
-    expect(page.text()).toContain('Sizin yazdığınız: Kampanya isteği')
+    expect(page.text()).toContain('Sizin yazdığınız: kampanya isteği')
   })
 
   it('goes to its page if there is nothing to show', async () => {
