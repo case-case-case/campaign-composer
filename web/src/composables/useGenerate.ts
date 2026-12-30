@@ -1,4 +1,4 @@
-import { computed, ref, shallowRef } from 'vue'
+import { computed, onScopeDispose, ref, shallowRef } from 'vue'
 import { ApiError, openGeneration, type Channel, type Counts, type DraftText, type Part } from '../api'
 import { readEvents } from '../sse'
 import type { Draft } from './useDraft'
@@ -20,6 +20,8 @@ export const stepNames: Record<Step, string> = {
 
 export type Generator = ReturnType<typeof useGenerate>
 
+const texts = ['sms_body', 'email_subject', 'email_body'] as const
+
 const noText = (): DraftText => ({ sms_body: '', email_subject: '', email_body: '' })
 
 /** Runs a generation and holds what has arrived. Nothing in here is saved text. */
@@ -35,9 +37,16 @@ export function useGenerate(draft: Draft) {
   let controller: AbortController | null = null
   let reached = 0 // the last revision that the server has told us about
 
+  // A page that is gone starts nothing, however long it has waited before.
+  let gone = false
+  onScopeDispose(() => {
+    gone = true
+    controller?.abort()
+  })
+
   /** Generates and loads the result. It returns whether there is a new text. */
   async function start(what: Part): Promise<boolean> {
-    if (running.value) return false
+    if (running.value || gone) return false
     running.value = true
     part.value = what
     step.value = what === 'all' ? 'audience' : 'text'
@@ -55,13 +64,19 @@ export function useGenerate(draft: Draft) {
 
   async function run(what: Part, signal: AbortSignal): Promise<boolean> {
     const outcome = await draft.flush()
-    if (signal.aborted || outcome === 'conflict') return false // the page shows the conflict
-    // A new audience replaces what the server has refused. New messages don't.
-    if (outcome === 'failed' || (outcome === 'refused' && what === 'messages')) {
+    if (signal.aborted) return false
+    if (outcome === 'conflict') {
+      error.value = 'Kampanya değiştiği için başlatılmadı.'
+      return false
+    }
+    // What the server has refused is replaced too, but messages need an audience.
+    const { rule, channels } = draft.refused.value
+    if (outcome === 'failed' || (what === 'messages' && (rule || channels))) {
       error.value = 'Son değişiklikler kaydedilemediği için başlatılmadı.'
       return false
     }
 
+    draft.giveUp(what === 'all' ? ['rule', 'channels', ...texts] : [...texts])
     reached = draft.campaign.value!.revision
     let opened = false
     let final = false
@@ -84,12 +99,8 @@ export function useGenerate(draft: Draft) {
     if (!final) text.value = noText()
 
     // The server knows more than we do, whatever has happened.
-    const loaded = await draft.load({ quiet: true })
+    const loaded = await draft.load()
     const ours = loaded && draft.campaign.value!.revision === reached
-    if (final && ours) {
-      draft.edited.text = false
-      if (what === 'all') draft.edited.audience = false
-    }
     if (broken) error.value = `${opened ? 'Bağlantı kesildi.' : 'Sunucudan yanıt alınamadı.'} ${whatIsKnown(loaded, ours)}`
     return final
   }
@@ -105,6 +116,7 @@ export function useGenerate(draft: Draft) {
       case 'segment':
         segment.value = data as Segment
         reached = (data as { revision: number }).revision
+        draft.generated('audience', reached)
         step.value = 'counts'
         break
       case 'audience':
@@ -122,16 +134,12 @@ export function useGenerate(draft: Draft) {
         break
       case 'content_final':
         reached = (data as { revision: number }).revision
+        draft.generated('text', reached)
         break
       case 'error':
         error.value = (data as { message: string }).message
         break
     }
-  }
-
-  /** Cancels the request, which also stops the model. */
-  function stop() {
-    controller?.abort()
   }
 
   /** For a screen reader: the step that is running, or why the last one failed. */
@@ -140,5 +148,5 @@ export function useGenerate(draft: Draft) {
     return again.value ? 'Metin yeniden yazılıyor' : stepNames[step.value]
   })
 
-  return { running, part, step, segment, counts, text, again, error, news, start, stop }
+  return { running, part, step, segment, counts, text, again, error, news, start }
 }

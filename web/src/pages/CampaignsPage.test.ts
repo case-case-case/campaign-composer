@@ -1,5 +1,5 @@
 import { flushPromises } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { button, openApp } from '../testing/app'
 import { finished, id, onlyBrief } from '../testing/data'
 import { apiError, fakeApi, json, later, noConnection, openStream } from '../testing/fakeApi'
@@ -90,6 +90,61 @@ describe('CampaignsPage', () => {
     expect(page.find('[data-testid="brief"]').exists()).toBe(false)
     expect(reload()).toBe(false)
     expect(api.sent('CREATE')).toHaveLength(0)
+  })
+
+  // H
+  it('does not pull the marketer back who has left while the campaign was being created', async () => {
+    vi.useFakeTimers()
+    const api = fakeApi(finished())
+    const slow = later()
+    const { page, router } = await openApp('/')
+    await button(page, 'Yeni kampanya').trigger('click')
+    await page.get('[data-testid="brief"]').setValue('Yeni istek')
+    api.once('CREATE', slow.reply)
+    await page.get('[data-testid="generate"]').trigger('click')
+    const leaving = router.push('/baska')
+    await vi.advanceTimersByTimeAsync(3000)
+    await button(page, 'Kaydetmeden çık').trigger('click')
+    await leaving
+    slow.answer(json(onlyBrief()))
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(router.currentRoute.value.fullPath).toBe('/baska')
+    expect(api.sent('GENERATE')).toHaveLength(0)
+  })
+
+  it('opens the new campaign if the marketer has stayed', async () => {
+    vi.useFakeTimers()
+    const api = fakeApi(finished())
+    const slow = later()
+    const { page, router } = await openApp('/')
+    await button(page, 'Yeni kampanya').trigger('click')
+    await page.get('[data-testid="brief"]').setValue('Yeni istek')
+    api.once('CREATE', slow.reply)
+    await page.get('[data-testid="generate"]').trigger('click')
+    const leaving = router.push('/baska')
+    await vi.advanceTimersByTimeAsync(3000)
+    await button(page, 'Sayfada kal').trigger('click')
+    await leaving
+    slow.answer(json(finished()))
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(router.currentRoute.value.fullPath).toBe(`/campaigns/${id}`)
+  })
+
+  it('goes where the marketer wanted if the campaign is created in time', async () => {
+    vi.useFakeTimers()
+    const api = fakeApi(finished())
+    const slow = later()
+    const { page, router } = await openApp('/')
+    await button(page, 'Yeni kampanya').trigger('click')
+    await page.get('[data-testid="brief"]').setValue('Yeni istek')
+    api.once('CREATE', slow.reply)
+    await page.get('[data-testid="generate"]').trigger('click')
+    const leaving = router.push('/baska')
+    await vi.advanceTimersByTimeAsync(1000)
+    slow.answer(json(onlyBrief()))
+    await leaving
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(router.currentRoute.value.fullPath).toBe('/baska')
   })
 
   it('leaves the judgement about a brief to the server', async () => {

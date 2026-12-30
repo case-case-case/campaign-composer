@@ -3,8 +3,8 @@ import { ref, useId } from 'vue'
 import type { Conflict } from '../composables/useDraft'
 
 /**
- * Somebody else was faster. It names what we had on the page and shows the texts,
- * to be copied.
+ * The campaign has changed under the page. It names what we had there and shows
+ * the texts, to be copied.
  */
 defineProps<{ conflict: Conflict; approved: boolean }>()
 const emit = defineEmits<{ close: [] }>()
@@ -37,7 +37,7 @@ async function copy(index: number, text: string) {
 <template>
   <div id="conflict" class="note stack" role="group" tabindex="-1" :aria-labelledby="`${id}-title`">
     <h2 :id="`${id}-title`">{{ conflict.message }}</h2>
-    <p>{{ approved ? 'Mesajlar son kaydedilen haliyle oluşturuldu ve artık değiştirilemez.' : 'Aşağıda kampanyanın son hali var.' }}</p>
+    <p>{{ conflict.details }}</p>
     <ul v-if="conflict.parts.length > 0">
       <li v-for="part in conflict.parts" :key="part"><strong>{{ lost[part] }}</strong></li>
     </ul>

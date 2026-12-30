@@ -865,6 +865,21 @@ func TestTextIsNormalised(t *testing.T) {
 	}
 }
 
+// A text can be there and still leave nothing for somebody. "Must not be empty"
+// would tell the model nothing then.
+func TestEmptyForSome(t *testing.T) {
+	f := setup(t)
+	f.add("\u200b", "İstanbul", both...) // a name that doesn't show
+	c := f.withAudience(both...)
+	model := &script{t: t, messages: []reply{
+		{out: `{"sms_body":"{{first_name}}","email_subject":"","email_body":"Metin"}`}, {out: goodMessages}}}
+	f.mustRun(model, c, generate.Messages)
+	want := []string{"sms_body: is empty for customers without a value for the variable", "email_subject: must not be empty"}
+	if got := model.messageRequests[1].Errors; !slices.Equal(got, want) {
+		t.Errorf("errors %q, want %q", got, want)
+	}
+}
+
 // The text is checked for the people of its own channel, and as the review does
 // if there are none: a length that depends on a name isn't a problem then.
 func TestLengthIsCheckedPerChannel(t *testing.T) {

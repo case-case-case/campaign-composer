@@ -7,13 +7,11 @@ import {
   saveCampaign,
   type Campaign,
   type CampaignAnswer,
-  type Channel,
-  type DraftText,
   type Edit,
   type Review,
-  type Rule,
   type TextField,
 } from '../api'
+import { cleared, compare, formOf, type Field, type Form, type Sent } from '../compare'
 import { canonical, same } from '../same'
 
 /** How long typing has to stop before a save. */
@@ -33,33 +31,37 @@ const reportedAs: Record<Part, string> = {
 }
 const parts = Object.keys(reportedAs) as Part[]
 
-/** What can be changed on the page. The brief is only saved by a button. */
-interface Form extends DraftText {
-  brief: string
-  rule: Rule | null
-  channels: Channel[]
-}
-
-const formOf = (c: Campaign): Form => ({ brief: c.brief, rule: c.rule, channels: c.channels, ...c.draft })
-
-/** Somebody else has changed or approved the campaign, and this is what we had on the page. */
+/** Something on the page was changed by a campaign that we have loaded, and has to be seen. */
 export interface Conflict {
   message: string
+  details: string
+  /** What was typed and isn't on the page any more. */
   texts: { field: TextField | 'brief'; text: string }[]
   parts: ('rule' | 'channels')[]
 }
 
-/** A request that was sent, and how to see in the campaign that it has arrived. */
-interface Doubt {
-  arrived: (now: Campaign) => boolean
-  /** Runs once it is known that the server has done it. */
-  done: (now: Campaign) => void
+const latest = 'Aşağıda kampanyanın son hali var.'
+const frozen = 'Mesajlar sunucuda kayıtlı olan metinle oluşturuldu ve artık değiştirilemez.'
+const notices = {
+  changed: { message: 'Kampanya başka bir yerde değiştirildi', details: latest },
+  /** Our own brief, after we had given up on it. */
+  lateBrief: { message: 'Önceki isteğiniz geç de olsa uygulandı', details: `Eski hedef kitle ve metinler silindi. ${latest}` },
+  approved: { message: 'Kampanya başka bir yerde onaylandı', details: frozen },
+  /** Perhaps our own approval, after we had given up on it. */
+  lateApproval: { message: 'Kampanya siz yazarken onaylandı', details: frozen },
 }
 
-/** How a change ended: `lost` is known not to have arrived, `unknown` may have. */
+/** What a generation of ours replaces, and the last revision that it has told us about. */
+interface Generation {
+  parts: Part[]
+  revision: number
+  made: ('audience' | 'text')[]
+}
+
+/** How a change ended. After `lost` the campaign doesn't have it, after `unknown` it may. */
 export type Result = 'done' | 'lost' | 'unknown' | 'conflict'
 
-/** How saving ended. After `refused`, everything else is saved. */
+/** How saving ended. After `refused`, everything else is saved. After `conflict` the page isn't what it was. */
 export type Outcome = 'saved' | 'refused' | 'failed' | 'conflict'
 
 export type Draft = ReturnType<typeof useDraft>
@@ -67,11 +69,10 @@ export type Draft = ReturnType<typeof useDraft>
 /**
  * Holds one campaign and saves what the marketer changes, one request at a time.
  *
- * Three things are kept apart: `form` is what is on the screen, `saved` is the
- * part of it that the server has confirmed, and `campaign` with `review` is the
- * last answer of the server. What isn't saved follows from the first two. The
- * server decides what is valid, and nothing that was typed is ever thrown away
- * without being shown.
+ * Three things are kept apart: `form` is what is on the screen, `saved` is what
+ * the server has confirmed of it, and `sent` are requests that got no answer.
+ * `compare` puts them next to every campaign that is loaded. The server decides
+ * what is valid, and nothing that was typed is thrown away without being shown.
  */
 export function useDraft(id: string) {
   const campaign = shallowRef<Campaign | null>(null)
@@ -84,7 +85,11 @@ export function useDraft(id: string) {
   const failure = ref('') // why the last save got no usable answer
   /** The server may have done something that we don't know of. */
   const unsure = ref(false)
-  let doubts: Doubt[] = []
+  /** Requests without an answer. Each can only arrive at the revision that it was sent for. */
+  let sent: (Sent & { revision: number })[] = []
+  let approvalSent = false
+  let applyingBrief = false
+  let generation: Generation | null = null
 
   const loadError = shallowRef<{ message: string; missing: boolean } | null>(null)
   const conflict = shallowRef<Conflict | null>(null)
@@ -95,11 +100,13 @@ export function useDraft(id: string) {
   let request: Promise<Outcome> | null = null
 
   // What the marketer has chosen to leave behind must not be saved later.
+  // Every wait can be that long, so it is checked after each of them.
   let gone = false
-  onScopeDispose(() => {
+  function stop() {
     gone = true
     clearTimeout(timer)
-  })
+  }
+  onScopeDispose(stop)
 
   /* What follows from the states -------------------------------------------- */
 
@@ -119,7 +126,7 @@ export function useDraft(id: string) {
     () => Object.fromEntries(parts.filter((p) => isOpen(p) && !(p in refused.value)).map((p) => [p, form[p]])) as Edit,
   )
   const hasChanges = () => Object.keys(changes.value).length > 0
-  const briefChanged = computed(() => campaign.value !== null && !same(form.brief, campaign.value.brief))
+  const briefChanged = computed(() => !same(form.brief, saved.brief))
 
   const saveState = computed(() => {
     if (failure.value) return 'failed'
@@ -140,77 +147,89 @@ export function useDraft(id: string) {
     review.value = answer.review
   }
 
-  /** Puts the campaign on the screen. A brief that is being typed stays there. */
+  /** Shows the campaign as it is, when there is nothing else to show. */
   function show(answer: CampaignAnswer) {
-    const typing = briefChanged.value && answer.campaign.status === 'draft'
-    const { brief } = form
-    clearTimeout(timer)
-    timer = undefined
     accept(answer)
     Object.assign(form, formOf(answer.campaign))
     Object.assign(saved, form)
-    if (typing) form.brief = brief
     refusals.value = {}
-    edited.audience = edited.text = true
   }
 
-  /** What is on the screen and neither saved nor in the campaign as it is now. */
-  function lostTo(now: Campaign): Omit<Conflict, 'message'> {
-    const theirs = formOf(now)
-    const lost = parts.filter((part) => isOpen(part) && !same(form[part], theirs[part]))
-    const texts: Conflict['texts'] = textFields.filter((f) => lost.includes(f)).map((field) => ({ field, text: form[field] }))
-    if (now.status === 'approved' && briefChanged.value) texts.unshift({ field: 'brief', text: form.brief })
-    return { texts, parts: (['rule', 'channels'] as const).filter((part) => lost.includes(part)) }
-  }
-
-  /**
-   * Compares the campaign with what we know. It is the same, or has what we have
-   * sent, or was changed by somebody else. Then it is shown as it is now, and
-   * what we had is set aside.
-   */
-  function compare(answer: CampaignAnswer, quiet = false): 'same' | 'changed' | Doubt {
-    const [now, before] = [answer.campaign, campaign.value]
+  /** Takes a campaign that was just loaded, and says what that changes on the page. */
+  function take(answer: CampaignAnswer) {
+    const now = answer.campaign
+    const before = campaign.value
+    const replaced = generation
     unsure.value = false
     failure.value = ''
     loadError.value = null
-    if (before && now.revision === before.revision && now.status === before.status) {
-      accept(answer)
-      return 'same'
-    }
-    const ours = doubts.findLast((doubt) => doubt.arrived(now))
-    doubts = []
-    if (ours) {
-      accept(answer)
-      ours.done(now)
-      return ours
-    }
-    if (before) {
-      const lost = lostTo(now)
-      if (!quiet || lost.texts.length + lost.parts.length > 0) {
-        conflict.value = {
-          message: now.status === 'approved' ? 'Kampanya başka bir yerde onaylandı' : 'Kampanya başka bir yerde değiştirildi',
-          texts: [...(conflict.value?.texts ?? []), ...lost.texts],
-          parts: [...new Set([...(conflict.value?.parts ?? []), ...lost.parts])],
-        }
+    generation = null
+    if (!before) return show(answer)
+    accept(answer)
+    if (now.revision === before.revision && now.status === before.status) return
+
+    const approved = now.status === 'approved'
+    const known = { saved: { ...saved }, typed: { ...form }, sent, generated: replaced?.parts ?? [] }
+    const found = compare(known, formOf(now), approved)
+    Object.assign(form, found.form)
+    Object.assign(saved, found.saved)
+
+    const made = replaced?.revision === now.revision ? replaced.made : []
+    const isNew = (part: Part) => !same(formOf(now)[part], known.saved[part])
+    if (made.includes('audience')) edited.audience = false
+    else if (isNew('rule') || isNew('channels')) edited.audience = true
+    if (made.includes('text')) edited.text = false
+    else if (textFields.some(isNew)) edited.text = true
+
+    // The page has said that this brief wasn't applied, and now the audience is gone.
+    const lateBrief = !same(saved.brief, known.saved.brief) && !applyingBrief
+    if (found.lost.length > 0 || (!approved && (found.theirs.length > 0 || lateBrief))) {
+      const notice = approved ? (approvalSent ? 'lateApproval' : 'approved') : found.theirs.length > 0 ? 'changed' : 'lateBrief'
+      const isLost = (field: Field) => found.lost.includes(field)
+      conflict.value = {
+        ...notices[notice],
+        texts: [
+          ...(conflict.value?.texts ?? []),
+          ...(['brief', ...textFields] as const).filter(isLost).map((field) => ({ field, text: known.typed[field] })),
+        ],
+        parts: (['rule', 'channels'] as const).filter((part) => isLost(part) || conflict.value?.parts.includes(part)),
       }
     }
-    show(answer)
-    return 'changed'
+    sent = sent.filter((s) => s.revision >= now.revision)
+    if (now.revision > before.revision) approvalSent = false
   }
 
-  /**
-   * Loads the campaign. If that fails, the screen may be out of date. `quiet` is
-   * for the end of a generation, where a change isn't news.
-   */
-  async function load({ quiet = false } = {}): Promise<boolean> {
+  /** Loads the campaign. If that fails, the screen may be out of date. */
+  async function load(): Promise<boolean> {
     try {
-      compare(await getCampaign(id), quiet)
+      take(await getCampaign(id))
     } catch (error) {
       loadError.value = { message: messageOf(error), missing: error instanceof ApiError && error.status === 404 }
       return false
     }
-    if (hasChanges()) plan()
+    goOn()
     return true
+  }
+
+  /** Saves what has turned out to be open, after something else than a save. */
+  function goOn() {
+    if (hasChanges()) plan()
+  }
+
+  /* Generating --------------------------------------------------------------- */
+
+  /**
+   * A generation of ours starts. The marketer has agreed to lose what is open in
+   * these parts, and what is loaded next is what it has written.
+   */
+  function giveUp(what: Part[]) {
+    for (const part of what) Object.assign(form, { [part]: saved[part] })
+    generation = { parts: what, revision: campaign.value!.revision, made: [] }
+  }
+
+  /** The generation has saved something. */
+  function generated(what: 'audience' | 'text', revision: number) {
+    if (generation) generation = { ...generation, revision, made: [...generation.made, what] }
   }
 
   /* Sending ----------------------------------------------------------------- */
@@ -219,31 +238,38 @@ export function useDraft(id: string) {
    * Sends a change. Without an answer only the campaign can tell whether it has
    * arrived, so that is what we ask next. A refusal of the server is thrown.
    */
-  async function change(send: () => Promise<CampaignAnswer>, doubt: Doubt): Promise<Result> {
+  async function change(
+    request: () => Promise<CampaignAnswer>,
+    on: { answer: (answer: CampaignAnswer) => void; silence: () => void; arrived: () => boolean },
+  ): Promise<Result> {
+    const seen = conflict.value
     try {
-      const answer = await send()
-      doubts = []
+      const answer = await request()
+      sent = []
+      approvalSent = false
       accept(answer)
-      doubt.done(answer.campaign)
+      on.answer(answer)
       return 'done'
     } catch (error) {
+      const isConflict = error instanceof ApiError && error.status === 409
       // A server that breaks can have saved it before.
-      if (error instanceof ApiError && error.status < 500 && error.status !== 409) throw error
-      doubts.push(doubt)
-      const found = await find()
-      if (found === 'unknown') return 'unknown'
-      if (found === 'changed') return 'conflict'
-      return found === doubt ? 'done' : 'lost'
+      if (error instanceof ApiError && error.status < 500 && !isConflict) throw error
+      if (!isConflict) on.silence()
+      if (!(await find())) return 'unknown'
+      if (conflict.value !== seen) return 'conflict'
+      return on.arrived() ? 'done' : 'lost'
     }
   }
 
-  async function find(): Promise<ReturnType<typeof compare> | 'unknown'> {
+  /** Finds out what has happened, if the campaign can be loaded. */
+  async function find(): Promise<boolean> {
     unsure.value = true
     try {
-      return compare(await getCampaign(id))
+      take(await getCampaign(id))
+      return true
     } catch (error) {
       failure.value = messageOf(error)
-      return 'unknown'
+      return false
     }
   }
 
@@ -273,31 +299,32 @@ export function useDraft(id: string) {
   }
 
   async function send(): Promise<Outcome> {
+    const seen = conflict.value
     failure.value = ''
-    if (unsure.value) {
-      const found = await find()
-      if (found === 'unknown') return 'failed'
-      if (found === 'changed') return 'conflict'
-    }
+    // With nothing to send, a text was typed back, and an earlier save can still
+    // have replaced it on the server.
+    if ((unsure.value || (sent.length > 0 && !hasChanges())) && !(await find())) return 'failed'
+    if (gone) return 'failed'
+    if (conflict.value !== seen || isApproved()) return 'conflict'
+
     const edit = { ...changes.value }
-    const sent = Object.keys(edit) as Part[]
-    if (sent.length === 0) return 'saved'
+    const names = Object.keys(edit) as Part[]
+    if (names.length === 0) return 'saved'
     const { revision } = campaign.value!
     try {
       const result = await change(() => saveCampaign(id, revision, edit), {
-        arrived: (now) =>
-          now.status === 'draft' && now.revision === revision + 1 && sent.every((part) => same(edit[part], formOf(now)[part])),
-        // Compared with what was sent: the server may store it a little differently.
-        done: () => void Object.assign(saved, edit),
+        // As it was typed: the server may store it a little differently.
+        answer: () => Object.assign(saved, edit),
+        silence: () => sent.push({ revision, values: edit }),
+        arrived: () => !names.some(isOpen),
       })
-      if (result === 'conflict') return 'conflict'
-      // With a new revision an earlier save of ours came late, and this one goes on.
-      const stuck = result === 'lost' && campaign.value!.revision === revision && sent.some((part) => isOpen(part))
-      if (stuck) failure.value = 'Sunucudan yanıt alınamadı.'
+      if (result === 'conflict' || isApproved()) return 'conflict'
+      // With another revision there was an answer, and the save can simply go on.
+      if (result === 'lost' && campaign.value!.revision === revision) failure.value = 'Sunucudan yanıt alınamadı.'
       return failure.value ? 'failed' : 'saved'
     } catch (error) {
       const problems = error instanceof ApiError ? error.problems : []
-      const wrong = sent.flatMap((part) => {
+      const wrong = names.flatMap((part) => {
         const problem = problems.find((p) => p.field === reportedAs[part])
         return problem ? [[part, { value: edit[part], message: problem.message }] as const] : []
       })
@@ -307,6 +334,8 @@ export function useDraft(id: string) {
       return 'failed'
     }
   }
+
+  const isApproved = () => campaign.value?.status === 'approved'
 
   /** Sends everything that isn't saved yet and waits for it. */
   async function flush(): Promise<Outcome> {
@@ -325,18 +354,21 @@ export function useDraft(id: string) {
   async function saveBrief(): Promise<Result | 'unsaved'> {
     const outcome = await flush()
     if (outcome === 'conflict') return 'conflict'
-    if (outcome === 'failed') return 'unsaved'
+    if (outcome === 'failed' || gone) return 'unsaved'
     const { brief } = form
     const { revision } = campaign.value!
-    return finish(
-      await change(() => saveCampaign(id, revision, { brief }), {
-        arrived: (now) => now.status === 'draft' && now.revision === revision + 1 && now.rule === null && same(brief, now.brief),
-        done: (now) => {
-          form.brief = now.brief
-          show({ campaign: now, review: review.value! })
-        },
-      }),
-    )
+    applyingBrief = true
+    try {
+      return finish(
+        await change(() => saveCampaign(id, revision, { brief }), {
+          answer: show,
+          silence: () => sent.push({ revision, values: { ...cleared, brief }, over: { ...form } }),
+          arrived: () => same(saved.brief, brief),
+        }),
+      )
+    } finally {
+      applyingBrief = false
+    }
   }
 
   /** Approves this revision. The page has to have saved everything before. */
@@ -344,8 +376,9 @@ export function useDraft(id: string) {
     const { revision } = campaign.value!
     return finish(
       await change(() => approveCampaign(id, revision, confirmed), {
-        arrived: (now) => now.status === 'approved' && now.revision === revision,
-        done: () => {},
+        answer: () => {},
+        silence: () => (approvalSent = true),
+        arrived: isApproved,
       }),
     )
   }
@@ -353,12 +386,13 @@ export function useDraft(id: string) {
   /** After a brief or an approval, nothing on the screen is certain any more. */
   function finish(result: Result): Result {
     if (result === 'unknown') loadError.value = { message: failure.value, missing: false }
+    goOn()
     return result
   }
 
   return {
     id, campaign, review, form, edited,
     saveState, stateOf, refused, failure, unsure, briefChanged, loadError, conflict,
-    load, save, flush, saveBrief, approve,
+    load, save, flush, saveBrief, approve, giveUp, generated, stop,
   }
 }

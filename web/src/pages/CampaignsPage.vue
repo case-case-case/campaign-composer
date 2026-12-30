@@ -41,7 +41,17 @@ async function write() {
 
 const asked = useQuestion()
 const isWritten = () => writing.value && brief.value.trim() !== ''
-useLeaving(asked, () => (isWritten() ? 'Yazdığınız istek kaydedilmedi. Sayfadan çıkarsanız kaybolur.' : ''))
+let creation: Promise<void> | null = null
+
+function unsaved(): string {
+  if (!isWritten()) return ''
+  const words = creating.value ? 'İsteğinizin kaydedildiği doğrulanamadı.' : 'Yazdığınız istek kaydedilmedi.'
+  return `${words} Sayfadan çıkarsanız kaybolabilir.`
+}
+const { isLeaving } = useLeaving(asked, unsaved, async () => {
+  await creation
+  return true
+})
 
 async function giveUp() {
   const question = { title: 'İstek silinsin mi?', words: 'Yazdığınız istek kaydedilmedi ve silinir.', confirm: 'Sil', cancel: 'Yazmaya devam et' }
@@ -51,13 +61,17 @@ async function giveUp() {
   writing.value = false
 }
 
-async function create() {
-  if (creating.value) return
+function create() {
+  if (!creating.value) creation = send()
+}
+
+async function send() {
   creating.value = true
   problem.value = ''
   try {
     const { campaign } = await createCampaign(brief.value)
     brief.value = '' // it is saved now
+    if (isLeaving()) return // the marketer has chosen another page meanwhile
     markCreated(campaign.id)
     await router.push(`/campaigns/${campaign.id}`)
   } catch (error) {

@@ -37,7 +37,7 @@
 - `internal/testdb`: a separate database for each test, and campaigns with messages to send
 - `migrations/`: goose SQL files, embedded in the binaries
 - `web/embed.go`: embeds `web/dist`, which holds only `.gitkeep` until the image builds the web app
-- `web/src`: the web app: `api.ts` (every request and its types), `router.ts`, `sse.ts` (reads the event stream of a POST), `styles.css` (all colours, sizes and shared classes), `pages/`, `components/`
+- `web/src`: the web app: `api.ts` (every request and its types), `router.ts`, `sse.ts` (reads the event stream of a POST), `compare.ts` (what a loaded campaign changes on the page of a draft), `styles.css` (all colours, sizes and shared classes), `pages/`, `components/`
 - `web/src/composables`: `useDraft` (one campaign: what is on the screen, saving, conflicts), `useGenerate` (a generation and its steps), `useApproval` (what blocks the approval, confirmations), `useLeaving` (nothing typed is lost with the page), `useTracking` (the live totals and the state of the connection), `useProgress` (which pauses to show, and what a screen reader hears), `useRecipients` (a page of the recipient list, consent), `useMeta`
 - `web/src/trackingWords.ts`: every Turkish word for states, pauses and reasons on the tracking page
 - `web/src/testing`: a stand-in for the server at the level of `fetch`, and sample campaigns

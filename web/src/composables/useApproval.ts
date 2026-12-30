@@ -114,9 +114,9 @@ export function useApproval(draft: Draft, running: Ref<boolean>) {
   return { ticked, confirmations, missing, reasons, ready, busy, asking, refusal, ask, cancel, confirm }
 }
 
-/** What is known when no answer came. The page shows an approval and a conflict itself. */
+/** What is known when it didn't work. The page shows an approval and a conflict itself. */
 const afterwards: Partial<Record<Result, string>> = {
-  lost: 'Yanıt alınamadı. Kampanya onaylanmadı, tekrar deneyin.',
+  lost: 'Kampanya henüz onaylanmadı, tekrar deneyin.',
   unknown: 'Yanıt alınamadı. Kampanyanın onaylanıp onaylanmadığı bilinmiyor; son halini yükleyin.',
 }
 

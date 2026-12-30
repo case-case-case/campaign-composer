@@ -5,11 +5,15 @@ import { id } from './data'
 
 let scopes: EffectScope[] = []
 
-/** A draft without a page. It ends with the test, so that no timer fires in the next one. */
+/**
+ * A draft without a page. It ends with the test, so that no timer fires in the
+ * next one. `inside` makes something else that ends with it.
+ */
 export function draftOfTest() {
   const scope = effectScope(true)
   scopes.push(scope)
-  return { draft: scope.run(() => useDraft(id))!, leave: () => scope.stop() }
+  const inside = <T>(make: () => T) => scope.run(make)!
+  return { draft: inside(() => useDraft(id)), inside, leave: () => scope.stop() }
 }
 
 afterEach(() => {

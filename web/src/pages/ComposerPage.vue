@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { ApiError, messageOf, type Channel, type Sample } from '../api'
 import ApprovalPanel from '../components/ApprovalPanel.vue'
@@ -35,7 +35,7 @@ const person = ref(0) // whose messages the previews show
 
 const locked = computed(() => running.value || applying.value || loadError.value !== null)
 const approved = computed(() => campaign.value?.status === 'approved')
-const hasText = computed(() => Object.values(campaign.value?.draft ?? {}).some((text) => text !== ''))
+const hasText = computed(() => [form.sms_body, form.email_subject, form.email_body].some((text) => text !== ''))
 const samples = computed(() => review.value?.samples ?? [])
 const sample = computed(() => samples.value[Math.min(person.value, samples.value.length - 1)])
 const personName = (s: Sample) => `${s.first_name || 'Adı kayıtlı değil'}, ${s.city}`
@@ -126,7 +126,7 @@ async function submitBrief() {
 
 /** What to say at the brief if it wasn't applied. A conflict has its own notice. */
 const briefResults: Partial<Record<Result | 'unsaved', string>> = {
-  lost: 'Yanıt alınamadı. İstek uygulanmadı, tekrar deneyin.',
+  lost: 'İstek henüz uygulanmadı, tekrar deneyin.',
   unknown: 'Yanıt alınamadı. İsteğin uygulanıp uygulanmadığı bilinmiyor; kampanyanın son halini yükleyin.',
   unsaved: 'Son değişiklikler kaydedilemediği için istek uygulanmadı.',
 }
@@ -156,7 +156,6 @@ async function rewrite() {
   }))) return
   await generator.start('messages')
 }
-onBeforeUnmount(generator.stop)
 
 /* Leaving -------------------------------------------------------------------- */
 
@@ -172,11 +171,12 @@ function unsaved(): string {
   return list.length > 0 ? `${list.join(' ')} Sayfadan çıkarsanız kaybolabilir.` : ''
 }
 
-const { leaving } = useLeaving(asked, unsaved, async () => {
+async function saveBeforeLeaving(): Promise<boolean> {
   const before = conflict.value
   await draft.flush()
   return conflict.value === before // a new conflict has to be seen first
-})
+}
+const { saving: savesFirst } = useLeaving(asked, unsaved, saveBeforeLeaving, draft.stop)
 </script>
 
 <template>
@@ -283,7 +283,7 @@ const { leaving } = useLeaving(asked, unsaved, async () => {
       </template>
       <div v-else class="row row--last" aria-hidden="true"><div class="row__result" /></div>
 
-      <ApprovalPanel :draft="draft" :running="running" :leaving="leaving" />
+      <ApprovalPanel :draft="draft" :running="running" :leaving="savesFirst" />
     </template>
 
     <QuestionDialog :asked="asked" />

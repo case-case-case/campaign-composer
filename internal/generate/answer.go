@@ -173,9 +173,10 @@ func (j *job) check(ctx context.Context, d content.Draft) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	text := map[string]string{"sms_body": d.SMSBody, "email_subject": d.EmailSubject, "email_body": d.EmailBody}
 	var problems []string
 	for _, p := range found {
-		if problem := explain(p); !slices.Contains(problems, problem) {
+		if problem := explain(p, text[p.Field]); !slices.Contains(problems, problem) {
 			problems = append(problems, problem)
 		}
 	}
@@ -187,9 +188,12 @@ func (j *job) check(ctx context.Context, d content.Draft) ([]string, error) {
 
 // explain says in English what is wrong with a text. It leaves out p.Message,
 // which can name a customer.
-func explain(p content.Problem) string {
+func explain(p content.Problem, text string) string {
 	switch p.Code {
 	case "empty":
+		if !content.IsBlank(text) {
+			return p.Field + ": is empty for customers without a value for the variable"
+		}
 		return p.Field + ": must not be empty"
 	case "too_long":
 		return fmt.Sprintf("%s: is up to %d characters long once the variables are filled in, the limit is %d",

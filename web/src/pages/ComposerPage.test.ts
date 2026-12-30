@@ -14,6 +14,12 @@ const isOpen = (page: VueWrapper, words: string) =>
   page.findAll('dialog').some((d) => (d.element as HTMLDialogElement).open && d.text().includes(words))
 const valueOf = (page: VueWrapper, field: string) => page.get<HTMLTextAreaElement>(field).element.value
 
+/** Somebody else changes the SMS. */
+function elsewhere(api: ReturnType<typeof fakeApi>) {
+  api.state.campaign.revision = 9
+  api.state.campaign.draft.sms_body = 'onların metni'
+}
+
 /** Whether the browser would ask before a reload. */
 function asksBeforeReload(): boolean {
   const event = new Event('beforeunload', { cancelable: true })
@@ -50,6 +56,16 @@ describe('ComposerPage', () => {
     await button(page, 'Metinleri değiştir').trigger('click')
     await flushPromises()
     expect(api.sent('GENERATE')).toHaveLength(1)
+  })
+
+  it('asks before it replaces text that was only just typed', async () => {
+    const api = fakeApi(withoutText())
+    const { page } = await openApp(path)
+    await page.get('#email_body').setValue('elle yazılmış')
+    await button(page, 'Mesajları yeniden oluştur').trigger('click')
+    await flushPromises()
+    expect(isOpen(page, 'Metinler değiştirilsin mi?')).toBe(true)
+    expect(api.sent('GENERATE')).toHaveLength(0)
   })
 
   it('asks before it makes the whole draft again', async () => {
@@ -231,14 +247,14 @@ describe('ComposerPage', () => {
   it('shows what was typed after a conflict, so that it can be copied', async () => {
     const api = fakeApi(finished())
     const { page } = await openApp(path)
-    api.state.campaign.revision = 9
+    elsewhere(api)
     await page.get(sms).setValue('benim metnim')
     await page.get('[data-testid="approve"]').trigger('click')
     await flushPromises()
     expect(page.text()).toContain('Kampanya başka bir yerde değiştirildi')
     expect(document.activeElement?.id).toBe('conflict') // it is far above the text
     expect(page.findAll('textarea').some((t) => t.element.value === 'benim metnim' && t.element.readOnly)).toBe(true)
-    expect(page.get<HTMLTextAreaElement>(sms).element.value).toBe('Merhaba {{first_name}}!')
+    expect(page.get<HTMLTextAreaElement>(sms).element.value).toBe('onların metni')
   })
 
   it('says that the text is not saved when the server cannot be reached', async () => {
@@ -299,7 +315,7 @@ describe('leaving the page', () => {
   it('stays and shows the notice when the last save ends in a conflict', async () => {
     const api = fakeApi(finished())
     const { page, router } = await openApp(path)
-    api.state.campaign.revision = 9
+    elsewhere(api)
     await page.get(sms).setValue('benim metnim')
     await router.push('/')
     expect(router.currentRoute.value.fullPath).toBe(path)
@@ -385,6 +401,25 @@ describe('leaving the page', () => {
     expect(api.sent('PATCH').map((c) => c.body.sms_body)).toEqual(['ilk hali'])
   })
 
+  it('does not save it in the moment of leaving either', async () => {
+    vi.useFakeTimers()
+    const api = fakeApi(finished())
+    const { page, router } = await openApp(path)
+    const slow = later()
+    api.once('PATCH', slow.reply)
+    await page.get(sms).setValue('ilk hali')
+    await vi.advanceTimersByTimeAsync(600)
+    await page.get(sms).setValue('vazgeçilen hali')
+    const leaving = router.push('/')
+    await vi.advanceTimersByTimeAsync(3000)
+    api.state.campaign.revision = 4
+    button(page, 'Kaydetmeden çık').element.click()
+    slow.answer(json(finished({ revision: 4 }))) // before the page is gone
+    await leaving
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(api.sent('PATCH')).toHaveLength(1)
+  })
+
   it('shows a conflict that comes while it asks', async () => {
     vi.useFakeTimers()
     const api = fakeApi(finished())
@@ -394,12 +429,79 @@ describe('leaving the page', () => {
     await page.get(sms).setValue('yavaş')
     const leaving = router.push('/')
     await vi.advanceTimersByTimeAsync(3000)
-    api.state.campaign.revision = 9
+    elsewhere(api)
     slow.answer(apiError(409, 'conflict', 'Kampanya bu arada değişti.'))
     await leaving
     expect(router.currentRoute.value.fullPath).toBe(path)
     expect(isOpen(page, 'Kaydedilmeyen')).toBe(false)
     expect(page.text()).toContain('Kampanya başka bir yerde değiştirildi')
+  })
+})
+
+describe('a request of ours that arrives late', () => {
+  // A1
+  it('an approval: shows the corrected text, and that the messages have the old one', async () => {
+    vi.useFakeTimers()
+    const api = fakeApi(finished())
+    const { page, router } = await openApp(path)
+    api.once('APPROVE', noConnection)
+    await page.get(approve).trigger('click')
+    await flushPromises()
+    await page.get('[data-testid="confirm-approve"]').trigger('click')
+    await flushPromises()
+    expect(page.text()).toContain('Kampanya henüz onaylanmadı, tekrar deneyin.')
+
+    await page.get(sms).setValue('düzeltilmiş metin')
+    api.state.campaign.status = 'approved'
+    await vi.advanceTimersByTimeAsync(600)
+    expect(router.currentRoute.value.fullPath).toBe(path)
+    expect(page.text()).toContain('Kampanya siz yazarken onaylandı')
+    expect(page.text()).toContain('Mesajlar sunucuda kayıtlı olan metinle oluşturuldu')
+    expect(page.findAll('textarea').map((t) => [t.element.value, t.element.readOnly])).toEqual([['düzeltilmiş metin', true]])
+  })
+
+  // A2
+  it('a brief: shows the text and the newer brief, and that nothing of them is in the campaign', async () => {
+    vi.useFakeTimers()
+    const api = fakeApi(finished())
+    const { page } = await openApp(path)
+    api.once('PATCH', noConnection)
+    await page.get(brief).setValue('İlk istek')
+    await page.get(generate).trigger('click')
+    await flushPromises()
+    await button(page, 'Uygula ve oluştur').trigger('click')
+    await flushPromises()
+    expect(page.text()).toContain('İstek henüz uygulanmadı')
+
+    await page.get(brief).setValue('Daha yeni istek')
+    await page.get(sms).setValue('eski isteğe yazılan')
+    Object.assign(api.state, onlyBrief())
+    Object.assign(api.state.campaign, { brief: 'İlk istek', revision: 4 })
+    await vi.advanceTimersByTimeAsync(600)
+    expect(page.text()).toContain('Önceki isteğiniz geç de olsa uygulandı')
+    expect(page.findAll('textarea').filter((t) => t.element.readOnly).map((t) => t.element.value)).toEqual(['Daha yeni istek', 'eski isteğe yazılan'])
+    expect(valueOf(page, brief)).toBe('İlk istek')
+    expect(asksBeforeReload()).toBe(true)
+    expect(page.text()).toContain('Hedef kitle henüz belli değil')
+  })
+})
+
+// B
+describe('a save by somebody else that holds our change and more', () => {
+  it('shows the text that we have never seen, before anything can be approved', async () => {
+    const api = fakeApi(finished())
+    const { page } = await openApp(path)
+    api.once('PATCH', () => {
+      Object.assign(api.state.campaign, { revision: 4, channels: ['sms'], draft: { ...api.state.campaign.draft, sms_body: 'hiç görülmemiş metin' } })
+      return noConnection()
+    })
+    await page.get('#channel-email').setValue(false)
+    await page.get(approve).trigger('click')
+    await flushPromises()
+    expect(isOpen(page, 'Kampanya onaylansın mı?')).toBe(false)
+    expect(page.text()).toContain('Kampanya başka bir yerde değiştirildi')
+    expect(valueOf(page, sms)).toBe('hiç görülmemiş metin')
+    expect(api.sent('APPROVE')).toHaveLength(0)
   })
 })
 
@@ -486,7 +588,7 @@ describe('a new brief', () => {
   it('is a conflict if somebody else was faster, and stays in its field', async () => {
     const api = fakeApi(finished())
     api.once('PATCH', (call) => {
-      api.state.campaign.revision = 9
+      elsewhere(api)
       return apiError(409, 'conflict', `Kampanya bu arada değişti (${call.path}).`)
     })
     const { page } = await apply(api)
@@ -507,7 +609,7 @@ describe('a new brief', () => {
     const api = fakeApi(finished())
     api.once('PATCH', noConnection)
     const { page } = await apply(api)
-    expect(page.text()).toContain('İstek uygulanmadı, tekrar deneyin.')
+    expect(page.text()).toContain('İstek henüz uygulanmadı, tekrar deneyin.')
     expect(valueOf(page, brief)).toBe(newBrief)
     expect(api.sent('GENERATE')).toHaveLength(0)
     expect(valueOf(page, sms)).toBe('Merhaba {{first_name}}!')

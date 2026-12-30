@@ -270,12 +270,18 @@ The page does decide when to ask: it blocks the approval while something isn't s
 
 **Cost:** the words need explanations, which the page has for each state. Every reconnection costs one more request. The numbers are live, but the recipient list isn't: it says when it was loaded, and changes when the marketer asks or when the campaign is completed. Only a person who was just taken out is followed. The api can't return a single message, so finding that row can take a few requests. An open page holds one connection while a campaign is being sent, and browsers allow about six to one address.
 
-## 25. After a lost answer, the page asks the campaign
+## 25. After a lost answer, each part is compared with what the server has
 
-**Decision:** the web app keeps three things apart: what is typed, what of it the server has confirmed, and requests that got no answer. After a lost answer or a 409 it loads the campaign, and compares its revision and content with what was sent. Either our own change has arrived, or nothing has, or somebody else was faster. Only then it shows the campaign as it is now, names what we had changed, and shows the typed texts so that they can be copied. If the campaign can't be loaded either, the page says that it doesn't know.
+**Decision:** the web app keeps apart what is typed, what the server has confirmed, and requests that got no answer. After a lost answer or a 409 it loads the campaign and compares it with them, one part at a time: the brief, the audience, the channels and each text.
 
-**Alternatives:** send again, and take every 409 for a change by somebody else; an ID for each request that the server remembers; merge both versions.
+- If the server has a value that it had before, or that we have typed or sent, nobody else has changed that part. What is typed stays on the screen, and is saved.
+- Any other value comes from somebody else. The screen takes it, and the page says so. A text that was typed there is shown in a notice, so that it can be copied.
+- With another brief or an approval, nothing that was typed belongs to the campaign any more. All of it goes into the notice, also if it was our own request that only arrived late.
 
-**Why:** a request can arrive although its answer doesn't. Sent again, it gets a 409, and the marketer would read that somebody else has changed the campaign when it was their own save. Every change raises the revision by one, so exactly one higher with our content is ours. Merging could put a text next to an audience that it wasn't written for.
+One function without side effects decides this, `web/src/compare.ts`. Its test goes through every combination.
 
-**Cost:** somebody else's change with the same content counts as ours, which makes no difference to the campaign. A lost change to the audience or the channels is only named, because the words for a condition come from the server, which hasn't seen it.
+**Alternatives:** decide for the whole campaign whether a change is ours; take every 409 for a change by somebody else; an ID for each request that the server remembers.
+
+**Why:** a request can arrive although its answer doesn't, also after the page has looked for it. The first version decided for the whole campaign: one revision higher with our change in it was ours. But a save by somebody else can hold the same change and one more. The page then showed the old text as saved, and the marketer could approve a text that was never on the screen.
+
+**Cost:** a text that is typed here can end up next to an audience that somebody else has just changed. The page says that the campaign was changed, and the marketer has to look. A lost change to the audience or the channels is only named, because the words for a condition come from the server, which hasn't seen it. The same change by somebody else counts as ours, which makes no difference to the campaign.

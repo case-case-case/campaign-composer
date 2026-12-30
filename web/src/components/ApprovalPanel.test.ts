@@ -11,6 +11,12 @@ const everyone = { key: 'targets_everyone', message: 'Hedef kitle çok geniş.' 
 const link = { key: 'foreign_urls', message: 'İstekte olmayan bağlantı var.' }
 const problem = { field: 'sms_body', code: 'too_long', message: 'SMS çok uzun.' }
 
+/** Somebody else changes a text. */
+function elsewhere(api: ReturnType<typeof fakeApi>) {
+  api.state.campaign.revision = 9
+  api.state.campaign.draft.sms_body = 'onların metni'
+}
+
 async function open(start: CampaignAnswer = finished(), props: object = {}) {
   const api = fakeApi(start)
   const { draft } = draftOfTest()
@@ -165,7 +171,7 @@ describe('ApprovalPanel', () => {
 
   it('does not ask after a save that ended in a conflict', async () => {
     const { api, draft, approve, dialog } = await open()
-    api.state.campaign.revision = 9
+    elsewhere(api)
     draft.save({ sms_body: 'yeni' })
     await approve.trigger('click')
     await flushPromises()
@@ -173,11 +179,23 @@ describe('ApprovalPanel', () => {
     expect(dialog.open).toBe(false)
   })
 
+  it('says that it is not approved when the campaign has only got a new revision', async () => {
+    const { api, draft, panel, approve, confirm } = await open()
+    await approve.trigger('click')
+    await flushPromises()
+    api.state.campaign.revision = 9 // changed and changed back
+    await confirm.trigger('click')
+    await flushPromises()
+    expect(draft.conflict.value).toBeNull()
+    expect(panel.text()).toContain('Kampanya henüz onaylanmadı, tekrar deneyin.')
+    expect(approve.element.disabled).toBe(false)
+  })
+
   it('leaves it to the conflict when somebody has changed the campaign under the question', async () => {
     const { api, draft, panel, approve, confirm, dialog } = await open()
     await approve.trigger('click')
     await flushPromises()
-    api.state.campaign.revision = 9
+    elsewhere(api)
     await confirm.trigger('click')
     await flushPromises()
     expect(dialog.open).toBe(false)
@@ -261,7 +279,7 @@ describe('ApprovalPanel', () => {
     await confirm.trigger('click')
     await flushPromises()
     expect(draft.campaign.value?.status).toBe('draft')
-    expect(panel.text()).toContain('Kampanya onaylanmadı')
+    expect(panel.text()).toContain('Kampanya henüz onaylanmadı')
 
     api.once('APPROVE', () => {
       api.state.campaign.status = 'approved'
@@ -272,7 +290,7 @@ describe('ApprovalPanel', () => {
     await confirm.trigger('click')
     await flushPromises()
     expect(draft.campaign.value?.status).toBe('approved')
-    expect(panel.text()).not.toContain('Kampanya onaylanmadı')
+    expect(panel.text()).not.toContain('Kampanya henüz onaylanmadı')
   })
 
   it('does not claim to know if it cannot find out', async () => {
