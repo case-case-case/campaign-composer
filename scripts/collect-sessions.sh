@@ -515,6 +515,23 @@ class Pairs(list):
     """A JSON object as its (key, value) pairs, repeated keys included."""
 
 
+def media_blocks(value):
+    """How many images or attached files a parsed line holds, and its argument lists."""
+    blocks, commands, todo = 0, [], [value]
+    while todo:
+        value = todo.pop()
+        if isinstance(value, Pairs):
+            blocks += ("type", "base64") in value
+            blocks += sum(k == "base64" and isinstance(v, str) and len(v) >= 40 for k, v in value)
+            todo += [v for _, v in value]
+        elif isinstance(value, list):
+            todo += value
+            words = [v for v in value if isinstance(v, str)]
+            if any(w == "curl" or w.endswith("/curl") for w in words):
+                commands.append(" ".join(words))
+    return blocks, commands
+
+
 def strings(value):
     """Every (key it stands under, string) of a parsed line, keys included."""
     todo = [("", value)]  # a stack, filled backwards: strings come in the order of the line
@@ -523,7 +540,7 @@ def strings(value):
         if isinstance(value, Pairs):
             media = any(p in value for p in (("type", "base64"), ("type", "redacted_thinking")))
             for k, v in reversed(value):
-                todo.append(("signature" if media and k == "data" else k, v))
+                todo.append(("signature" if media and k == "data" or k == "base64" else k, v))
                 todo.append(("", k))
         elif isinstance(value, list):
             todo += [(key, v) for v in reversed(value)]
@@ -531,7 +548,34 @@ def strings(value):
             yield key, value
 
 
-SECRET_WORD = r"(?:secret|token|passw(?:or)?d|api[_\-]?key|authorization)"
+# Names that a password or key stands after. "pass" only as a word of its own,
+# and not in the "--- PASS:" of Go's test output.
+SECRET_NAME = (r"(?:(?i:secret|token|passw(?:or)?d|passphrase|api[_\-]?key|authorization|parola|[sş]ifre|pwd)"
+               r"|(?:(?<![A-Za-z])(?i:pass)|(?<=[a-z])Pass)(?<!--- PASS)(?![a-z]))")
+ASSIGNED = (r"(?P<name>" + SECRET_NAME + r""")[\w\-]{0,30}["']?(?:[ \t]*(?::=|=>|==|[:=])[ \t]*"""
+            r"|(?<=--password)[ \t]+|(?<=--token)[ \t]+|(?<=--pass)[ \t]+|(?<=--pwd)[ \t]+)"
+            r"(?:(?i:bearer|token|apikey)[ \t]+)?")
+AFTER_NAME = [re.compile(ASSIGNED + end) for end in (
+    r"""(?P<quote>["'])(?P<value>(?:(?!(?P=quote))[^\n\x00]){12,})(?P=quote)""",  # a passphrase, spaces and all
+    r"""["']?(?P<value>[^\s"',;\x00]{12,})""")]
+A_MASK = re.compile(r"\[(?:%s)\]" % "|".join(MASKS + ("withheld",)))
+NO_SECRET = re.compile(
+    r"""\$\{.*|\$[A-Za-z_]\w*(?:$|[/)}\]:].*)"""  # $NAME and ${...}
+    r"|[A-Za-z_][\w.]*\((?:$|\)|[A-Za-z_][\w.]*\)).*"  # a call: name( or name(other)
+    r"|<[A-Za-z_][\w\- ]*>|\{\{?[ ]?[A-Za-z_.][\w.]*[ ]?\}\}?")  # a placeholder
+CURL = re.compile(r"""\bcurl\b[^\n]{0,500}?(?<=[\s"',\[])(?:-[A-Za-z]*u|--user)"""
+                  r"""(?:["']?[ \t]*,[ \t]*["']?|[ \t=]*["']?)([^\s"'\x00\-][^\s"'\x00]*)""")
+
+
+def private(value):
+    """Whether a value may be a secret. A mask counts as part of it, but masks alone do not."""
+    bare = re.sub(r"(?i)^\s*(?:bearer|token|apikey|basic)\b", "", A_MASK.sub("", value))
+    return bool(re.sub(r"""[\s:;,./\\\-_'"=]+""", "", bare)) and not NO_SECRET.fullmatch(value)
+
+
+def curl_user(text):
+    text = re.sub(r"\\\r?\n[ \t]*", " ", text)  # a command continued on the next line
+    return any(private(m.group(1)) for m in CURL.finditer(text))
 
 
 def random_looking(text):
@@ -553,21 +597,31 @@ def random_looking(text):
 
 
 def doubts(key, text):
-    """What may be private but cannot be told for certain."""
-    if (re.search("(?i)" + SECRET_WORD, key) and len(text) >= 12 and not re.search(r"[\s\x00]", text)):
+    """What may be private but cannot be told for certain. Masks are still in the text."""
+    # a path after PWD is a folder, not a password
+    def folder(name, value):
+        return name.lower().endswith("pwd") and value.startswith(("/", "[home]"))
+
+    name = re.search(SECRET_NAME, key)
+    if name and len(text) >= 12 and private(text) and not folder(name.group(), text):
         yield "value after a secret word"
-    for m in re.finditer(r"(?i)" + SECRET_WORD + r"""[\w\-]{0,30}["']?(?:[ \t]*(?::=|=>|==|[:=])[ \t]*|(?<=--password)[ \t]+|(?<=--token)[ \t]+)"""
-                         r"""(?:(?:bearer|token|apikey)[ \t]+)?["']?([^\s"',;\x00]{12,})""", text):
-        if not re.match(r"[$<{\[]|.*\(", m.group(1)):
-            yield "value after a secret word"
+    for regex in AFTER_NAME:
+        for m in regex.finditer(text):
+            if private(m.group("value")) and not folder(m.group("name"), m.group("value")):
+                yield "value after a secret word"
+    if re.search(r'"type"\s*:\s*"base64"', text):
+        yield "image or attached file"
     if re.search(r"(?<![A-Za-z])Basic[ \t]+(?=[A-Za-z0-9+/]+[A-Z0-9+/=])[A-Za-z0-9+/]{8,}", text):
         yield "Basic authorization"
-    if re.search(r"""\bcurl\b[^\n]{0,500}?[ \t](?:-[A-Za-z]*u|--user)[ \t=]*["']?[^\s"'\x00\-][^\s"'\x00]*""", text):
+    if curl_user(text):
         yield "curl -u"
     if key != "signature" and random_looking(text):
         yield "long random-looking string"
     if re.search(r"""/Users/(?!(?:Shared|runner)\b)[^\s/"'`\x00.,;:)\]|*\[\\^…]""", text):
         yield "path under /Users/"
+
+
+BASE64_ONLY = re.compile(r"\s*[A-Za-z0-9+/=][A-Za-z0-9+/=\s]*")
 
 
 class Check:
@@ -666,9 +720,10 @@ class Check:
                 yield "email address"
             at = text.find("@", at + 1)
 
-    def versions(self, text):
+    def versions(self, text, blank=True):
         """The string as it is and with each layer of escaping taken off."""
-        text = re.sub(r"\[(?:%s)\]" % "|".join(MASKS + ("withheld",)), "\0", text)
+        if blank:
+            text = A_MASK.sub("\0", text)
         for _ in range(7):
             yield text
             new = loosen(text)
@@ -697,7 +752,8 @@ class Check:
         return None
 
     def line(self, line, source):
-        """Returns what is wrong with a line of a log (or None), and what to doubt."""
+        """Returns what is wrong with a line of a log (or None), and what to doubt,
+        each kind with the number of strings or blocks that hold it."""
         if not line.strip():
             return None, []
         try:
@@ -708,14 +764,23 @@ class Check:
             return kind + " left", []
         # a key marker in the line, before or after masking, makes long base64 lines certain
         marked = "PRIVATE KEY" in source
-        found = set()
+        found = {}
         for key, text in strings(value):
             wrong = self.fault(key, text, marked)
             if wrong:
                 return wrong, []
-            for version in self.versions(text):
-                found.update(doubts(key, version))
-        return None, sorted(found)
+            kinds = set()
+            for version in self.versions(text, blank=False):
+                kinds.update(doubts(key, version))
+            for kind in kinds:
+                found[kind] = found.get(kind, 0) + 1
+        blocks, commands = media_blocks(value)
+        if blocks:
+            found["image or attached file"] = found.get("image or attached file", 0) + blocks
+        for command in commands:
+            if any(curl_user(v) for v in self.versions(command, blank=False)):
+                found["curl -u"] = found.get("curl -u", 0) + 1
+        return None, sorted(found.items())
 
     def holders(self, line, source):
         """Where the strings of a line stand that are wrong by themselves."""
@@ -725,8 +790,10 @@ class Check:
             return []
         marked = "PRIVATE KEY" in source
         tokens = [m.span() for m in TOKEN.finditer(line) if m.group()[0] == '"']
+        # Beside a key marker, the short lines of the key go too: every value that is only base64.
         return [(a, b) for (a, b), (key, text) in zip(tokens, strings(value))
-                if any(self.look(line[a + 1:b - 1], patterns=False)) or self.fault(key, text, marked)]
+                if any(self.look(line[a + 1:b - 1], patterns=False)) or self.fault(key, text, marked)
+                or marked and BASE64_ONLY.fullmatch(text) and not line[b:].lstrip().startswith(":")]
 
 
 # ------------------------------------------------------------------- the run
@@ -899,7 +966,7 @@ def check_lines(lines, sources):
         fault, doubtful = STATE["check"].line(line, sources[number - 1] if number <= len(sources) else line)
         if fault:
             wrong.append((number, fault))
-        suspicions += [(number, kind) for kind in doubtful]
+        suspicions += [(number, kind, held) for kind, held in doubtful]
     return wrong, suspicions
 
 
@@ -930,7 +997,8 @@ def check_file(index, path, rel, expected, origin, withhold):
         write_lines(path, lines, ended)
         wrong, suspicions = check_lines(read_lines(path)[0], sources)  # the complete check, again
     problems += ["%s line %d: %s" % (shown_name, n, fault) for n, fault in wrong]
-    return (problems, ["%s line %d: %s" % (shown_name, n, kind) for n, kind in suspicions], withheld,
+    return (problems, ["%s line %d: %s (%d string%s)" % (shown_name, n, kind, held, "" if held == 1 else "s")
+                       for n, kind, held in suspicions], withheld,
             bool(wrong) and expected is not None)
 
 

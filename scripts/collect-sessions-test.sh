@@ -414,7 +414,7 @@ for label, obj, kind, hidden in (
 calm = {"a": "commit 9a6696a1b2c3d4e5f60718293a4b5c6d7e8f9012", "b": "0b5e1234-5321-4321-9abc-053212345670",
         "c": "sha512-" + random + random + "==", "d": "go.sum h1:" + random + "=", "e": "msg_01" + random,
         "signature": random, "f": "Basic information", "g": "internal/httpapi/campaigns_events_test.go",
-        "h": {"type": "base64", "data": random}, "input_tokens": 123456789012}
+        "input_tokens": 123456789012}
 r = run("-o", TMP + "/out/calm", session("calm", J(calm)))
 case("hashes, ids and checksums are not suspicions", r.returncode == 0, r.stdout)
 
@@ -605,6 +605,52 @@ for number, delay in enumerate((0, 0.01, 0.02, 0.04, 0.06, 0.1, 0.15, 0.2, 0.3, 
         shutil.rmtree(scratch)
         os.makedirs(scratch)
 case("an interruption at any moment is clean", not bad, bad)
+
+# 13. What the second review found the check to overlook.
+def listed(label, obj, kind, hidden=(), env=None, strings=1):
+    o = TMP + "/out/sus2"
+    shutil.rmtree(o, ignore_errors=True)
+    r = run("-o", o, session("sus2", "{}", J(obj)), env=env)
+    line = "sus2/s1.jsonl line 2: %s (%d string%s)" % (kind, strings, "" if strings == 1 else "s")
+    case("listed: " + label, r.returncode == 3 and tree(o) and line in r.stdout
+         and not any(h in r.stdout for h in hidden), (r.returncode, r.stdout[-400:]))
+
+
+SECRET, BASIC = "value after a secret word", "curl -u"
+listed("curl over two lines", {"t": "curl -s \\\n  -u admin:hunter2 http://localhost"}, BASIC, ["hunter2"])
+listed("curl as a list of arguments", {"args": ["curl", "-s", "-u", "a:b", "http://localhost"]}, BASIC)
+listed("curl as a list written in a string", {"t": J(["/usr/bin/curl", "--user", "a:hunter2"])}, BASIC, ["hunter2"])
+listed("a password around the owner's name", {"t": "password=%s1987!gizli" % USER}, SECRET, ["gizli"])
+listed("a password field around the owner's name", {"password": USER + "1987!gizli"}, SECRET, ["gizli"])
+for label, value in (("a bracket inside", "kZ9(vq7Lm2xQw8"), ("a bracket first", "(vq7Lm2xQw8rT"),
+                     ("a dollar first that names nothing", "$9xvq7Lm2xQw8"), ("a dollar and a sign", "$tr0ng!Passw0rd")):
+    listed("a password with " + label, {"t": "DB_PASSWORD=" + value}, SECRET, [value[3:]])
+listed("a passphrase in double quotes", {"t": 'password = "correct horse battery staple"'}, SECRET, ["horse"])
+listed("a passphrase in single quotes", {"t": "api_key: 'correct horse battery staple'"}, SECRET, ["horse"])
+listed("a passphrase in a field", {"password": "correct horse battery staple"}, SECRET, ["horse"])
+for name in ("pass", "DB_PASS", "dbPass", "parola", "\u015fifre", "\u015e\u0130FRE", "sifresi", "pwd", "MYSQL_PWD", "passphrase"):
+    listed("the name " + ascii(name), {"t": name + ": Zq8!mnbvcxz12"}, SECRET, ["mnbvcxz"])
+    listed("the field " + ascii(name), {name: "Zq8!mnbvcxz12"}, SECRET, ["mnbvcxz"])
+quiet = {"a": "--- PASS: TestCampaignApproval (0.00s)", "b": "PWD=%s/project/directory" % HOME,
+         "c": "passed: all_of_the_tests", "d": "password=os.Getenv(\"DB\") token=$DATABASE_TOKEN secret=${APP_SECRET}",
+         "e": "token := loadTheToken(ctx)", "f": "Authorization: Bearer " + body, "g": "password=" + USER,
+         "h": "curl -u %s:%s http://localhost" % (USER, tokens["GitHub token"]), "password": "<your-password>",
+         "i": "compass: northnorthwest"}
+r = run("-o", TMP + "/out/quiet", session("quiet", J(quiet)))
+case("code, variables, masks and test output are not listed", r.returncode == 0, r.stdout)
+listed("an image block", {"content": [{"type": "image", "source": {"type": "base64", "data": random}}]},
+       "image or attached file")
+listed("an image a tool read", {"toolUseResult": {"type": "image", "file": {"base64": random, "type": "image/png"}}},
+       "image or attached file")
+listed("a line is listed once per kind with its count",
+       {"a": "password=Zq8mnbvcxz12", "b": "token=Zq8mnbvcxz12", "c": "secret=Zq8mnbvcxz12 password=Zq8mnbvcxz99"},
+       SECRET, strings=3)
+o = TMP + "/out/w-short"
+r = run("-w", "-o", o, session("ws", J({"a": BEGIN, "b": line1, "c": "Ab3dEf==", "d": "keep me!", "e": ["Zz9="]})))
+got = json.loads(read(o + "/ws/s1.jsonl")) if tree(o) else r.stdout
+case("-w withholds short base64 strings of a line with a key marker, and no keys",
+     got == {"a": "[key]", "b": "[withheld]", "c": "[withheld]", "d": "keep me!", "e": ["[withheld]"]}
+     and "ws/s1.jsonl line 1: 3" in r.stdout, got)
 
 print("%d failed" % len(failed))
 sys.exit(1 if failed else 0)

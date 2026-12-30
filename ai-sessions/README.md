@@ -59,10 +59,20 @@ The script reads its copy again with a second check. It has two kinds of rules.
 - **Certain:** a value or key shape that should have been masked is still there, or
   a line is not valid JSON. It names file and line, and writes nothing (status 1).
   `-w` can withhold the strings concerned; anything it cannot remove still stops it.
-- **Suspicions:** a value after a word such as `password` or `token`, `Basic ...`,
-  `curl -u`, a long random-looking string, or `/Users/` followed by something that
-  is not a mask. The copy is written, the places are listed, and the status is 3.
-  The owner looks at each of them before publishing.
+  On such a line that also names a private key, `-w` withholds every value that is
+  only base64, however short.
+- **Suspicions:** a value after a secret word, `Basic ...`, `curl -u`, a long
+  random-looking string, `/Users/` followed by something that is not a mask, and
+  every image or attached file (`"type":"base64"` blocks). The copy is written and
+  the status is 3. Each line is listed once per kind, with the number of strings
+  that hold it. The owner looks at each of them before publishing.
+
+The secret words are `secret`, `token`, `password`, `passwd`, `passphrase`, `pass`,
+`pwd`, `parola`, `şifre`, `sifre`, `api_key` and `authorization`. A value is listed
+from **12 characters** on; a mask inside it counts. A value with spaces is seen
+only in quotes or as a JSON field. Skipped: values that are only masks, `$NAME` and
+`${...}`, calls such as `name(`, placeholders such as `<name>`, a path after `PWD`,
+and Go's `--- PASS:` lines.
 
 ## What to look for by hand
 
@@ -70,11 +80,17 @@ Masking finds known values and known shapes only. A clean run does not mean that
 nothing private is left. Read through the result for:
 
 - other people's names, and names of other projects, companies and services that
-  are not in the word file;
+  are not in the word file. **Put the names of your accounts on connected services
+  (mail, code hosting, model hubs, chat) into the word file**: the script doesn't
+  know them;
+- the logs of the sessions about this script itself: they talk about ways to
+  disguise a name, so read them by hand;
 - your own name in forms the script doesn't build: nicknames, other initials,
-  a part shorter than 3 letters, a beginning of the user name shorter than 6;
-- passwords and keys without a known shape, above all short ones and ones shown
-  without a word such as `password` next to them;
+  a part shorter than 3 letters, a part shorter than 5 letters inside a longer word
+  (it is masked only when it stands alone), a beginning of the user name shorter
+  than 6;
+- passwords and keys without a known shape, above all ones shorter than 12
+  characters and ones shown without a secret word next to them;
 - a secret that is exactly 40 or 64 lower case hex characters (it looks like a hash);
 - a secret cut in two over separate strings or log lines, or only the middle of a key;
 - images, screenshots, attached files, and encoded or compressed data;
