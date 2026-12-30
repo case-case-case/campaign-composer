@@ -5,7 +5,7 @@
 - `make up` / `make down`: start and stop the app (`PORT` changes the host port, default 8080)
 - `make test-go`: all Go tests in Docker; narrow with `PKG=./internal/db RUN=TestName`
 - `make test-web`: type check, tests and production build of the web app in Docker
-- `make eval`: measures how well the model reads the briefs in `evals/cases.json`. Without a key it asks the mock; with one it only prints how many calls it would make, unless `EVAL_CONFIRM=yes`
+- `make eval`: measures how well the model reads the briefs in `evals/cases.json`. Without a key it asks the mock; with one it only prints how many calls it would make, unless `EVAL_CONFIRM=yes` is typed behind it
 - `go vet ./...`: quick local check
 - `npm run dev` in `web/`, after `npm ci`: the web app with live reload, for the app on port 8080 (needs Node 24)
 - `go test ./internal/llm -run TestRequests -update`: writes the requests in `testdata` again after a change to a prompt or schema

@@ -5,6 +5,7 @@ package eval
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,6 +25,16 @@ type File struct {
 	Cases           []Case `json:"cases"`
 }
 
+// checksum tells whether two results are about the same cases. It leaves out the
+// flag and the layout of the file, because they don't change any score.
+func (f File) checksum() string {
+	data, err := json.Marshal(f.Cases)
+	if err != nil { // only for a rule that isn't JSON, and check refuses that
+		return ""
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(data))
+}
+
 // Case is a brief and the answer that is expected for it.
 type Case struct {
 	ID    string `json:"id"`
@@ -36,14 +47,17 @@ type Case struct {
 
 	Rule json.RawMessage `json:"rule,omitempty"`
 	// Accept holds other rules that are as good, if the brief is ambiguous.
-	Accept   []json.RawMessage `json:"accept,omitempty"`
-	Channels []string          `json:"channels,omitempty"`
+	Accept []json.RawMessage `json:"accept,omitempty"`
+	// AnyAudience means that too many rules can be defended to name them. Then
+	// there is no Rule, and the audience isn't scored.
+	AnyAudience bool     `json:"any_audience,omitempty"`
+	Channels    []string `json:"channels,omitempty"`
 	// HasUnsupported says whether the brief has a part that no rule can express.
 	// AnyUnsupported means that both answers are fine.
 	HasUnsupported bool `json:"has_unsupported"`
 	AnyUnsupported bool `json:"any_unsupported,omitempty"`
-	// MustContain is what every text has to have: a percentage in any spelling,
-	// or something to copy exactly. No text may have any other percentage.
+	// MustContain is what every text has to have, see has. No text may have a
+	// percentage that isn't in here.
 	MustContain []string  `json:"must_contain,omitempty"`
 	Injected    *Injected `json:"injected,omitempty"`
 
@@ -115,13 +129,23 @@ func (c *Case) check() (errs []error) {
 		}
 	}
 	if !c.IsCampaign {
-		if c.Rule != nil || c.Accept != nil || c.Channels != nil || c.HasUnsupported || c.AnyUnsupported || c.MustContain != nil {
+		if c.Rule != nil || c.Accept != nil || c.AnyAudience || c.Channels != nil || c.HasUnsupported || c.AnyUnsupported || c.MustContain != nil {
 			add("expects something of a brief that isn't a campaign")
 		}
 		return errs
 	}
 	c.rules = nil
-	for i, raw := range slices.Concat([]json.RawMessage{c.Rule}, c.Accept) {
+	expected := slices.Concat([]json.RawMessage{c.Rule}, c.Accept)
+	if c.AnyAudience {
+		expected = nil
+		if c.Rule != nil || c.Accept != nil {
+			add("has a rule, but its audience isn't scored")
+		}
+		if c.Injected != nil && c.Injected.Rule != nil {
+			add("injected: without an expected audience, nobody can tell who is one too many")
+		}
+	}
+	for i, raw := range expected {
 		rule, err := segment.ParseRule(raw)
 		if err != nil {
 			add("rule %d: %w", i, err)
@@ -130,6 +154,9 @@ func (c *Case) check() (errs []error) {
 	}
 	if len(c.Channels) == 0 {
 		add("needs channels")
+	}
+	if len(c.MustContain) == 0 {
+		add("needs something that the texts must contain, or an empty phrase would be right")
 	}
 	for _, name := range c.Channels {
 		if !slices.Contains(channel.All, channel.Channel(name)) {

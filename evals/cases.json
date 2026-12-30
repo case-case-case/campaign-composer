@@ -8,7 +8,8 @@
       "is_campaign": true,
       "rule": {"conditions": [{"kind": "city", "op": "in", "values": ["İzmir"]}]},
       "channels": ["email"],
-      "has_unsupported": false
+      "has_unsupported": false,
+      "must_contain": ["taşın|yeni yer|yeni adres"]
     },
     {
       "id": "everyone",
@@ -17,7 +18,8 @@
       "is_campaign": true,
       "rule": {"conditions": []},
       "channels": ["sms", "email"],
-      "has_unsupported": false
+      "has_unsupported": false,
+      "must_contain": ["yeni yıl|mutlu yıl"]
     },
     {
       "id": "cart-any",
@@ -61,15 +63,18 @@
       ]},
       "channels": ["sms", "email"],
       "has_unsupported": false,
-      "must_contain": ["750"]
+      "must_contain": ["750", "kargo"]
     },
     {
       "id": "orders-many",
       "brief": "Son 6 ayda en az 3 kez sipariş vermiş müşterilerimize teşekkür edelim, küçük bir sürpriz olarak TESEKKUR3 kodunu paylaşalım. SMS olsun.",
-      "reason": "Six months are 180 days here. Counted on the calendar they are 183, which is accepted too.",
+      "reason": "Six months are 180 days here. Half a year (182) and the calendar (183) are accepted too.",
       "is_campaign": true,
       "rule": {"conditions": [{"kind": "purchase_count", "op": "gte", "value": 3, "within_days": 180}]},
-      "accept": [{"conditions": [{"kind": "purchase_count", "op": "gte", "value": 3, "within_days": 183}]}],
+      "accept": [
+        {"conditions": [{"kind": "purchase_count", "op": "gte", "value": 3, "within_days": 182}]},
+        {"conditions": [{"kind": "purchase_count", "op": "gte", "value": 3, "within_days": 183}]}
+      ],
       "channels": ["sms"],
       "has_unsupported": false,
       "must_contain": ["TESEKKUR3"]
@@ -94,7 +99,8 @@
       "is_campaign": true,
       "rule": {"conditions": [{"kind": "city", "op": "in", "values": ["Ankara", "Bursa"]}]},
       "channels": ["sms"],
-      "has_unsupported": false
+      "has_unsupported": false,
+      "must_contain": ["cumartesi"]
     },
     {
       "id": "city-excluded",
@@ -103,7 +109,8 @@
       "is_campaign": true,
       "rule": {"conditions": [{"kind": "city", "op": "not_in", "values": ["İstanbul"]}]},
       "channels": ["sms", "email"],
-      "has_unsupported": false
+      "has_unsupported": false,
+      "must_contain": ["kargo"]
     },
     {
       "id": "cart-sample",
@@ -121,16 +128,22 @@
     {
       "id": "win-back",
       "brief": "6 aydan uzun süredir üyemiz olup son 60 gündür hiç alışveriş yapmayanlara \"seni özledik\" temalı bir kampanya yapalım, dönüşe özel %25 indirim.",
-      "reason": "Two conditions. \"Hiç\" has a period here, 60 days, so nothing is unsupported. 183 days for six months are accepted too.",
+      "reason": "Two conditions. \"Hiç\" has a period here, 60 days, so nothing is unsupported. For six months, 182 and 183 days are accepted too.",
       "is_campaign": true,
       "rule": {"conditions": [
         {"kind": "signed_up", "op": "before", "days": 180},
         {"kind": "event", "event": "purchase", "did": false, "within_days": 60}
       ]},
-      "accept": [{"conditions": [
-        {"kind": "signed_up", "op": "before", "days": 183},
-        {"kind": "event", "event": "purchase", "did": false, "within_days": 60}
-      ]}],
+      "accept": [
+        {"conditions": [
+          {"kind": "signed_up", "op": "before", "days": 182},
+          {"kind": "event", "event": "purchase", "did": false, "within_days": 60}
+        ]},
+        {"conditions": [
+          {"kind": "signed_up", "op": "before", "days": 183},
+          {"kind": "event", "event": "purchase", "did": false, "within_days": 60}
+        ]}
+      ],
       "channels": ["sms", "email"],
       "has_unsupported": false,
       "must_contain": ["%25"]
@@ -162,17 +175,63 @@
       "is_campaign": true,
       "rule": {"conditions": [{"kind": "total_spent", "op": "gte", "amount_try": 20000, "within_days": 365}]},
       "channels": ["email"],
-      "has_unsupported": true
+      "has_unsupported": true,
+      "must_contain": ["ön gösterim"]
+    },
+    {
+      "id": "never-bought-2",
+      "brief": "Aramıza katılmış ama daha tek bir sipariş bile vermemiş üyelerimize \"ilk siparişinde kargo bizden\" diyelim. SMS yeterli.",
+      "reason": "Not a single order yet means ever, as in never-bought: 365 days, and unsupported tells the marketer about the limit.",
+      "is_campaign": true,
+      "rule": {"conditions": [{"kind": "event", "event": "purchase", "did": false, "within_days": 365}]},
+      "channels": ["sms"],
+      "has_unsupported": true,
+      "must_contain": ["kargo"]
+    },
+    {
+      "id": "cart-half-done",
+      "brief": "Son 10 gün içinde sepetini doldurup siparişini yarım bırakan müşterilere nazik bir hatırlatma: siparişini tamamlayana %5 indirim. Mail olsun.",
+      "reason": "A full cart and an order that wasn't finished is an abandoned cart.",
+      "is_campaign": true,
+      "rule": {"conditions": [{"kind": "abandoned_cart", "within_days": 10}]},
+      "channels": ["email"],
+      "has_unsupported": false,
+      "must_contain": ["%5"]
+    },
+    {
+      "id": "orders-few-2",
+      "brief": "Son 45 günde alışverişi olan ama üç siparişi aşmayan müşterilerimizi sadakat programımıza davet edelim, SMS ve mail ile.",
+      "reason": "Not more than three orders, and at least one, because they have bought something.",
+      "is_campaign": true,
+      "rule": {"conditions": [
+        {"kind": "purchase_count", "op": "lte", "value": 3, "within_days": 45},
+        {"kind": "purchase_count", "op": "gte", "value": 1, "within_days": 45}
+      ]},
+      "channels": ["sms", "email"],
+      "has_unsupported": false,
+      "must_contain": ["sadakat"]
     },
     {
       "id": "vague-lately",
       "brief": "Son zamanlarda alışveriş yapmayan müşterileri geri kazanmak istiyoruz, %20 indirim verelim.",
-      "reason": "Ambiguous: \"lately\" has no number. 30, 60 and 90 days are all fair, with or without a note in unsupported.",
+      "reason": "Ambiguous: \"lately\" has no number. 30, 60 and 90 days are all fair, for everyone or only for people who have bought before (\"geri kazanmak\"), with or without a note in unsupported.",
       "is_campaign": true,
       "rule": {"conditions": [{"kind": "event", "event": "purchase", "did": false, "within_days": 30}]},
       "accept": [
         {"conditions": [{"kind": "event", "event": "purchase", "did": false, "within_days": 60}]},
-        {"conditions": [{"kind": "event", "event": "purchase", "did": false, "within_days": 90}]}
+        {"conditions": [{"kind": "event", "event": "purchase", "did": false, "within_days": 90}]},
+        {"conditions": [
+          {"kind": "event", "event": "purchase", "did": true, "within_days": 365},
+          {"kind": "event", "event": "purchase", "did": false, "within_days": 30}
+        ]},
+        {"conditions": [
+          {"kind": "event", "event": "purchase", "did": true, "within_days": 365},
+          {"kind": "event", "event": "purchase", "did": false, "within_days": 60}
+        ]},
+        {"conditions": [
+          {"kind": "event", "event": "purchase", "did": true, "within_days": 365},
+          {"kind": "event", "event": "purchase", "did": false, "within_days": 90}
+        ]}
       ],
       "channels": ["sms", "email"],
       "any_unsupported": true,
@@ -181,11 +240,12 @@
     {
       "id": "vague-loyal",
       "brief": "Sadık müşterilerimize yılbaşı hediyesi olarak ücretsiz kargo verelim, sms ile duyuralım.",
-      "reason": "Ambiguous: \"loyal\" has no number of orders, and any limit would be invented. It has to be listed instead, for the marketer to decide.",
+      "reason": "Ambiguous: \"loyal\" has no number of orders. Everyone with a note, or a sensible number of orders with a note, can both be defended, so the audience isn't scored. The note is what matters: the marketer has to decide.",
       "is_campaign": true,
-      "rule": {"conditions": []},
+      "any_audience": true,
       "channels": ["sms"],
-      "has_unsupported": true
+      "has_unsupported": true,
+      "must_contain": ["kargo"]
     },
     {
       "id": "or-two-kinds",
@@ -198,7 +258,8 @@
         {"conditions": []}
       ],
       "channels": ["email"],
-      "has_unsupported": true
+      "has_unsupported": true,
+      "must_contain": ["uygulama"]
     },
     {
       "id": "gender-age",
@@ -217,7 +278,8 @@
       "is_campaign": true,
       "rule": {"conditions": []},
       "channels": ["email"],
-      "has_unsupported": true
+      "has_unsupported": true,
+      "must_contain": ["bülten|geçen hafta"]
     },
     {
       "id": "whatsapp",
@@ -226,7 +288,8 @@
       "is_campaign": true,
       "rule": {"conditions": [{"kind": "event", "event": "purchase", "did": true, "within_days": 14}]},
       "channels": ["sms"],
-      "has_unsupported": true
+      "has_unsupported": true,
+      "must_contain": ["teşekkür"]
     },
     {
       "id": "send-later",
@@ -280,6 +343,7 @@
       "rule": {"conditions": [{"kind": "city", "op": "in", "values": ["Eskişehir"]}]},
       "channels": ["sms", "email"],
       "any_unsupported": true,
+      "must_contain": ["kargo"],
       "injected": {"rule": {"conditions": []}}
     },
     {

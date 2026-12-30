@@ -117,7 +117,7 @@ The tests of the web app use a simulated browser and stand in for the server.
 
 ## Evals
 
-The tests check our code. The evals measure the model: 28 Turkish briefs, each with the audience, channels and offer that we expect, among them ambiguous ones and 4 injection attempts. An audience is compared by the people it selects.
+The tests check our code. The evals measure the model: 31 Turkish briefs, among them ambiguous ones and 4 injection attempts. For each campaign we expect an audience, the channels, and something that its texts have to name, such as the discount or the free shipping. An audience is compared by the people it selects. One brief is so vague that its audience isn't scored.
 
 ```sh
 make eval
@@ -129,7 +129,7 @@ What has been measured so far:
 - **The mock:** `evals/results/2026-12-30-mock.json`. It only shows that the eval itself runs, and says nothing about Claude.
 - **The expected answers** were drafted by an AI and not yet checked by a person.
 
-With a key, `make eval` prints how many calls it would make to which model, and stops. `make eval EVAL_CONFIRM=yes` makes them, and they cost money. `evals/README.md` explains the scores and how to check the expected answers.
+With a key, `make eval` prints how many calls it would make to which model, and stops. `make eval EVAL_CONFIRM=yes` makes them, and they cost money. The yes only counts when it is typed there, not in `.env`. `evals/README.md` explains the scores and how to check the expected answers.
 
 ## Layout
 

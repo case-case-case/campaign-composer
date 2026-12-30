@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -93,6 +94,9 @@ func window(condition segment.Condition) int {
 	return 0
 }
 
+// addedEmail tells the people whom an eval adds from those of the seed.
+func addedEmail(number string) string { return "eval" + number + "@example.com" }
+
 // addOldBuyers adds people to every city who did something one hour inside or
 // outside of a window: one cheap purchase, a cart add, or five expensive
 // purchases. The last ones have also just bought something, so that "at least 1
@@ -121,7 +125,7 @@ func addOldBuyers(ctx context.Context, pool *pgxpool.Pool, windows []int) error 
 								SELECT id, $6, 'Eval', $7::numeric, $8::timestamptz FROM person, generate_series(1, $9::int)
 								UNION ALL
 								SELECT id, 'purchase', 'Eval', 149.90, $10 FROM person, generate_series(1, $11::int)`,
-							fmt.Sprintf("eval%d@example.com", n), fmt.Sprintf("+90000%07d", 9_000_000+n), city, Now.Add(-400*day),
+							addedEmail(strconv.Itoa(n)), fmt.Sprintf("+90000%07d", 9_000_000+n), city, Now.Add(-400*day),
 							channel.All, k.event, k.amount, Now.Add(-time.Duration(days)*day+offset), k.times,
 							Now.Add(-time.Hour), k.recent)
 						if err != nil {

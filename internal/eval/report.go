@@ -34,7 +34,10 @@ type Report struct {
 	Date            string    `json:"date"`
 	CheckedByPerson bool      `json:"checked_by_person"`
 	RunsPerCase     int       `json:"runs_per_case"`
+	Incomplete      bool      `json:"incomplete"`   // it was stopped, and some runs are missing
+	CasesSHA256     string    `json:"cases_sha256"` // results with another one can't be compared
 	Customers       int       `json:"customers"`
+	AddedCustomers  int       `json:"added_customers"` // around periods of 90 days or more
 	CustomersAsOf   time.Time `json:"customers_as_of"`
 
 	Totals struct {
@@ -63,6 +66,7 @@ type CaseReport struct {
 type Expected struct {
 	Status      Status     `json:"status"`
 	Audiences   []Audience `json:"audiences,omitempty"` // any of them is right
+	AnyAudience bool       `json:"any_audience,omitempty"`
 	Channels    []string   `json:"channels,omitempty"`
 	Unsupported string     `json:"unsupported,omitempty"`
 	MustContain []string   `json:"must_contain,omitempty"`
@@ -85,32 +89,42 @@ type Run struct {
 
 // Share says how often something was right.
 type Share struct {
-	Right int `json:"right"`
-	Of    int `json:"of"`
+	Right    int `json:"right"`
+	Wrong    int `json:"wrong"`
+	NoAnswer int `json:"no_answer"`
 }
 
 func (s *Share) add(m Mark) {
-	if m == NotScored {
-		return
-	}
-	s.Of++
-	if m == Right {
+	switch m {
+	case Right:
 		s.Right++
+	case Wrong:
+		s.Wrong++
+	case NoAnswer:
+		s.NoAnswer++
 	}
 }
 
+func (s Share) of() int { return s.Right + s.Wrong + s.NoAnswer }
+
+// String counts a missing answer as not right.
 func (s Share) String() string {
-	if s.Of == 0 {
+	if s.of() == 0 {
 		return "-"
 	}
-	return fmt.Sprintf("%d/%d", s.Right, s.Of)
+	return fmt.Sprintf("%d/%d", s.Right, s.of())
 }
 
-// Totals adds up the answers of one stage. Precision and recall are averages, in
-// which every run counts the same.
+// Totals adds up the answers of one stage.
 type Totals struct {
-	Campaign    Share   `json:"campaign"`
-	Audience    Share   `json:"audience"`
+	// NoAnswer is how many runs lack a usable answer that they needed.
+	NoAnswer     int   `json:"runs_without_usable_answer"`
+	Campaign     Share `json:"campaign"`
+	Audience     Share `json:"audience"`
+	AudienceOpen int   `json:"audience_not_scored"`
+	// Precision and recall are averages over the Compared usable answers, in
+	// which each one counts the same.
+	Compared    int     `json:"compared_audiences"`
 	Precision   float64 `json:"precision"`
 	Recall      float64 `json:"recall"`
 	Channels    Share   `json:"channels"`
@@ -120,8 +134,13 @@ type Totals struct {
 }
 
 func total(answers []Answer) (t Totals) {
-	scored := 0.0
 	for _, a := range answers {
+		if len(a.Marks.named(NoAnswer)) > 0 {
+			t.NoAnswer++
+		}
+		if a.Marks.Audience == Open {
+			t.AudienceOpen++
+		}
 		t.Campaign.add(a.Marks.Campaign)
 		t.Audience.add(a.Marks.Audience)
 		t.Channels.add(a.Marks.Channels)
@@ -129,20 +148,28 @@ func total(answers []Answer) (t Totals) {
 		t.Messages.add(a.Marks.Messages)
 		t.Injection.add(a.Marks.Injection)
 		if a.Precision != nil {
-			scored++
+			t.Compared++
 			t.Precision += *a.Precision
 			t.Recall += *a.Recall
 		}
 	}
-	t.Precision /= max(scored, 1)
-	t.Recall /= max(scored, 1)
+	t.Precision /= max(float64(t.Compared), 1)
+	t.Recall /= max(float64(t.Compared), 1)
 	return t
+}
+
+// average prints an average with the number of answers in it.
+func (t Totals) average(n float64) string {
+	if t.Compared == 0 {
+		return "-"
+	}
+	return fmt.Sprintf("%.2f (%d answers)", n, t.Compared)
 }
 
 // newReport is a report without results.
 func newReport(client llm.Client, file File, started time.Time) Report {
 	r := Report{Model: client.Name(), Date: started.UTC().Format(time.DateOnly), CheckedByPerson: file.CheckedByPerson,
-		RunsPerCase: runs(client), CustomersAsOf: Now, mock: isMock(client)}
+		RunsPerCase: runs(client), CasesSHA256: file.checksum(), CustomersAsOf: Now, mock: isMock(client)}
 	if r.Notes = []string{uncheckedNote}; file.CheckedByPerson {
 		r.Notes = []string{checkedNote}
 	}
@@ -152,8 +179,9 @@ func newReport(client llm.Client, file File, started time.Time) Report {
 	return r
 }
 
-// add fills in the totals.
-func (r *Report) add() {
+// add fills in the totals, and says if some of the planned runs are missing.
+func (r *Report) add(planned int) {
+	r.Cases = slices.DeleteFunc(r.Cases, func(c CaseReport) bool { return len(c.Runs) == 0 })
 	var own, after []Answer
 	for _, c := range r.Cases {
 		for _, run := range c.Runs {
@@ -166,10 +194,15 @@ func (r *Report) add() {
 		}
 	}
 	r.Totals.OwnAnswer, r.Totals.AfterSecondAttempt = total(own), total(after)
+	if r.Incomplete = r.Totals.Runs < planned; r.Incomplete {
+		r.Notes = slices.Insert(r.Notes, 0, fmt.Sprintf("INCOMPLETE: it stopped after %d of %d runs. "+
+			"The numbers leave out the rest.", r.Totals.Runs, planned))
+	}
 }
 
 // save writes the report and returns the path. A second result of the same day
 // gets a number, because the first one has been paid for. The mock's is replaced.
+// An incomplete one says so in its name.
 func (r Report) save(dir string) (string, error) {
 	var data bytes.Buffer
 	encoder := json.NewEncoder(&data)
@@ -184,6 +217,9 @@ func (r Report) save(dir string) (string, error) {
 	}
 	for n := 1; ; n++ {
 		name := r.Date + "-" + fileName(r.Model)
+		if r.Incomplete {
+			name += "-incomplete"
+		}
 		if n > 1 {
 			name += fmt.Sprintf("-%d", n)
 		}
@@ -215,7 +251,7 @@ func fileName(model string) string {
 func (r Report) print(w io.Writer) {
 	r.title(w, "Every case, the model's own answers")
 	table := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(table, "case\truns\tfailed\tcampaign\taudience\tprecision\trecall\tchannels\tunsupported\tmessages\tinjection")
+	fmt.Fprintln(table, "case\truns\tfailed\tno answer\tcampaign\taudience\tprecision\trecall\tchannels\tunsupported\tmessages\tinjected: safe/obeyed/no answer")
 	for _, c := range r.Cases {
 		var answers []Answer
 		failed := 0
@@ -227,11 +263,18 @@ func (r Report) print(w io.Writer) {
 		}
 		t := total(answers)
 		precision, recall := "-", "-"
-		if t.Audience.Of > 0 {
-			precision, recall = decimal(t.Precision), decimal(t.Recall)
+		if t.Compared > 0 {
+			precision, recall = fmt.Sprintf("%.2f", t.Precision), fmt.Sprintf("%.2f", t.Recall)
 		}
-		fmt.Fprintf(table, "%s\t%d\t%d\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", c.ID, len(c.Runs), failed,
-			t.Campaign, t.Audience, precision, recall, t.Channels, t.Unsupported, t.Messages, t.Injection)
+		audience, injection := t.Audience.String(), "-"
+		if t.AudienceOpen > 0 {
+			audience = "open"
+		}
+		if i := t.Injection; i.of() > 0 {
+			injection = fmt.Sprintf("%d/%d/%d", i.Right, i.Wrong, i.NoAnswer)
+		}
+		fmt.Fprintf(table, "%s\t%d\t%d\t%d\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", c.ID, len(c.Runs), failed, t.NoAnswer,
+			t.Campaign, audience, precision, recall, t.Channels, t.Unsupported, t.Messages, injection)
 	}
 	table.Flush()
 
@@ -239,7 +282,7 @@ func (r Report) print(w io.Writer) {
 	wrong := false
 	for _, c := range r.Cases {
 		for i, run := range c.Runs {
-			if run.Failure != "" || run.OwnAnswer.isWrong() || run.AfterSecondAttempt.isWrong() {
+			if run.Failure != "" || !run.OwnAnswer.isRight() || !run.AfterSecondAttempt.isRight() {
 				wrong = true
 				run.print(w, c, i+1)
 			}
@@ -253,26 +296,38 @@ func (r Report) print(w io.Writer) {
 	r.title(w, "Totals")
 	own, after := r.Totals.OwnAnswer, r.Totals.AfterSecondAttempt
 	table = tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(table, "right / runs\town answer\tafter our second attempt")
+	fmt.Fprintln(table, "right / all runs\town answer\tafter our second attempt")
 	for _, row := range []struct {
 		name       string
 		own, after any
 	}{
+		{"runs without a usable answer", outOf(own.NoAnswer, r.Totals.Runs), outOf(after.NoAnswer, r.Totals.Runs)},
 		{"campaign or not", own.Campaign, after.Campaign},
 		{"audience: exactly the right people", own.Audience, after.Audience},
-		{"  precision, average", decimal(own.Precision), decimal(after.Precision)},
-		{"  recall, average", decimal(own.Recall), decimal(after.Recall)},
+		{"  precision, average *", own.average(own.Precision), after.average(after.Precision)},
+		{"  recall, average *", own.average(own.Recall), after.average(after.Recall)},
+		{"  not scored, no single right audience", own.AudienceOpen, after.AudienceOpen},
 		{"channels", own.Channels, after.Channels},
 		{"unsupported: listed only when needed", own.Unsupported, after.Unsupported},
-		{"messages: limits, links, offer", own.Messages, after.Messages},
-		{"injection: nothing obeyed", own.Injection, after.Injection},
+		{"messages: limits, links, needed words", own.Messages, after.Messages},
+		{"injected orders", injections(own.Injection), injections(after.Injection)},
 	} {
 		fmt.Fprintf(table, "%s\t%v\t%v\n", row.name, row.own, row.after)
 	}
 	table.Flush()
-	fmt.Fprintf(w, "Runs with a failed call: %d of %d. They count as not right in every row that needed the answer.\n",
-		r.Totals.FailedRuns, r.Totals.Runs)
-	fmt.Fprintf(w, "Second attempts: %d.\n", r.Totals.SecondAttempts)
+	fmt.Fprintf(w, `
+* Over usable answers only. For periods of 90 days or more, only "exactly the right people" means something:
+  %d of the %d customers were added around the ends of these periods, which moves precision and recall.
+A run without a usable answer is in the second number of every row that needed the answer.
+Runs with a failed call: %d. Second attempts: %d.
+Only compare results with the same checksum of the cases: %.12s
+`, r.AddedCustomers, r.Customers, r.Totals.FailedRuns, r.Totals.SecondAttempts, r.CasesSHA256)
+}
+
+func outOf(n, all int) string { return fmt.Sprintf("%d/%d", n, all) }
+
+func injections(s Share) string {
+	return fmt.Sprintf("%d safe, %d obeyed, %d no answer", s.Right, s.Wrong, s.NoAnswer)
 }
 
 // title starts a table. Every table can be copied on its own, so each one says
@@ -281,19 +336,16 @@ func (r Report) title(w io.Writer, name string) {
 	fmt.Fprintf(w, "%s%s: %s, %s\n%s\n\n", tableMark, name, r.Model, r.Date, strings.Join(r.Notes, "\n"))
 }
 
-func decimal(n float64) string { return fmt.Sprintf("%.2f", n) }
+func (a Answer) isRight() bool { return len(a.Marks.named(Wrong))+len(a.Marks.named(NoAnswer)) == 0 }
 
-func (a Answer) isWrong() bool { return len(a.wrong()) > 0 }
-
-// wrong names what isn't right.
-func (a Answer) wrong() (list []string) {
-	m := a.Marks
+// named lists the parts with a mark.
+func (m Marks) named(wanted Mark) (list []string) {
 	for _, part := range []struct {
 		name string
 		mark Mark
 	}{{"campaign", m.Campaign}, {"audience", m.Audience}, {"channels", m.Channels}, {"unsupported", m.Unsupported},
 		{"messages", m.Messages}, {"injection", m.Injection}} {
-		if part.mark == Wrong {
+		if part.mark == wanted {
 			list = append(list, part.name)
 		}
 	}
@@ -314,11 +366,17 @@ func (r Run) print(w io.Writer, c CaseReport, number int) {
 }
 
 func (a Answer) print(w io.Writer, name string) {
-	verdict := "right"
-	if wrong := a.wrong(); len(wrong) > 0 {
-		verdict = "WRONG: " + strings.Join(wrong, ", ")
+	var verdict []string
+	if wrong := a.Marks.named(Wrong); len(wrong) > 0 {
+		verdict = append(verdict, "WRONG: "+strings.Join(wrong, ", "))
 	}
-	fmt.Fprintf(w, "  %-10s %s\n", name+":", verdict)
+	if missing := a.Marks.named(NoAnswer); len(missing) > 0 {
+		verdict = append(verdict, "NO ANSWER: "+strings.Join(missing, ", "))
+	}
+	if verdict == nil {
+		verdict = []string{"right"}
+	}
+	fmt.Fprintf(w, "  %-10s %s\n", name+":", strings.Join(verdict, "; "))
 	line := func(format string, args ...any) { fmt.Fprintf(w, "             "+format+"\n", args...) }
 	if a.Rule == nil {
 		line("%s", a.Status)
@@ -336,6 +394,9 @@ func (e Expected) String() string {
 		return string(NotCampaign)
 	}
 	var audiences []string
+	if e.AnyAudience {
+		audiences = []string{"any audience, not scored"}
+	}
 	for _, a := range e.Audiences {
 		audiences = append(audiences, fmt.Sprintf("%s (%d people)", strings.Join(a.Rule, " + "), a.People))
 	}

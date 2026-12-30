@@ -28,8 +28,6 @@ services:
       # The same two settings as in the app. Without a key, the mock is asked.
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-}
-      # Only "yes" lets a model that costs money be asked.
-      EVAL_CONFIRM: ${EVAL_CONFIRM:-}
     volumes:
       - ./evals:/evals
     depends_on:

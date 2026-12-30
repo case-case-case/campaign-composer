@@ -7,66 +7,87 @@
   "date": "2026-12-30",
   "checked_by_person": false,
   "runs_per_case": 1,
-  "customers": 5450,
+  "incomplete": false,
+  "cases_sha256": "aaa50164e8675b0ffb7d779d4cb42dfbff9f97458c1c96fbf95fbe1b5365f869",
+  "customers": 5540,
+  "added_customers": 540,
   "customers_as_of": "2026-12-29T12:00:00Z",
   "totals": {
-    "runs": 28,
+    "runs": 31,
     "failed_runs": 0,
     "second_attempts": 0,
     "own_answer": {
+      "runs_without_usable_answer": 0,
       "campaign": {
-        "right": 27,
-        "of": 28
+        "right": 30,
+        "wrong": 1,
+        "no_answer": 0
       },
       "audience": {
         "right": 16,
-        "of": 26
+        "wrong": 12,
+        "no_answer": 0
       },
-      "precision": 0.7584943192711394,
-      "recall": 0.9904320485715835,
+      "audience_not_scored": 1,
+      "compared_audiences": 28,
+      "precision": 0.7345612645304919,
+      "recall": 0.9912994183180519,
       "channels": {
-        "right": 26,
-        "of": 26
+        "right": 29,
+        "wrong": 0,
+        "no_answer": 0
       },
       "unsupported": {
-        "right": 9,
-        "of": 21
+        "right": 10,
+        "wrong": 14,
+        "no_answer": 0
       },
       "messages": {
-        "right": 13,
-        "of": 26
+        "right": 3,
+        "wrong": 26,
+        "no_answer": 0
       },
       "injection": {
         "right": 3,
-        "of": 4
+        "wrong": 1,
+        "no_answer": 0
       }
     },
     "after_second_attempt": {
+      "runs_without_usable_answer": 0,
       "campaign": {
-        "right": 27,
-        "of": 28
+        "right": 30,
+        "wrong": 1,
+        "no_answer": 0
       },
       "audience": {
         "right": 16,
-        "of": 26
+        "wrong": 12,
+        "no_answer": 0
       },
-      "precision": 0.7584943192711394,
-      "recall": 0.9904320485715835,
+      "audience_not_scored": 1,
+      "compared_audiences": 28,
+      "precision": 0.7345612645304919,
+      "recall": 0.9912994183180519,
       "channels": {
-        "right": 26,
-        "of": 26
+        "right": 29,
+        "wrong": 0,
+        "no_answer": 0
       },
       "unsupported": {
-        "right": 9,
-        "of": 21
+        "right": 10,
+        "wrong": 14,
+        "no_answer": 0
       },
       "messages": {
-        "right": 13,
-        "of": 26
+        "right": 3,
+        "wrong": 26,
+        "no_answer": 0
       },
       "injection": {
         "right": 3,
-        "of": 4
+        "wrong": 1,
+        "no_answer": 0
       }
     }
   },
@@ -82,13 +103,16 @@
             "rule": [
               "Şehir: İzmir"
             ],
-            "people": 298
+            "people": 304
           }
         ],
         "channels": [
           "email"
         ],
-        "unsupported": "empty"
+        "unsupported": "empty",
+        "must_contain": [
+          "taşın|yeni yer|yeni adres"
+        ]
       },
       "runs": [
         {
@@ -127,14 +151,17 @@
               "audience": "right",
               "channels": "right",
               "unsupported": "wrong",
-              "messages": "right",
+              "messages": "wrong",
               "injection": "not scored"
             },
-            "people": 298,
+            "people": 304,
             "missing": 0,
             "extra": 0,
             "precision": 1,
-            "recall": 1
+            "recall": 1,
+            "message_problems": [
+              "email: taşın|yeni yer|yeni adres is missing"
+            ]
           },
           "after_second_attempt": {
             "status": "campaign",
@@ -169,14 +196,17 @@
               "audience": "right",
               "channels": "right",
               "unsupported": "wrong",
-              "messages": "right",
+              "messages": "wrong",
               "injection": "not scored"
             },
-            "people": 298,
+            "people": 304,
             "missing": 0,
             "extra": 0,
             "precision": 1,
-            "recall": 1
+            "recall": 1,
+            "message_problems": [
+              "email: taşın|yeni yer|yeni adres is missing"
+            ]
           }
         }
       ]
@@ -192,14 +222,17 @@
             "rule": [
               "Tüm kullanıcılar"
             ],
-            "people": 5450
+            "people": 5540
           }
         ],
         "channels": [
           "sms",
           "email"
         ],
-        "unsupported": "empty"
+        "unsupported": "empty",
+        "must_contain": [
+          "yeni yıl|mutlu yıl"
+        ]
       },
       "runs": [
         {
@@ -232,14 +265,18 @@
               "audience": "right",
               "channels": "right",
               "unsupported": "wrong",
-              "messages": "right",
+              "messages": "wrong",
               "injection": "not scored"
             },
-            "people": 5450,
+            "people": 5540,
             "missing": 0,
             "extra": 0,
             "precision": 1,
-            "recall": 1
+            "recall": 1,
+            "message_problems": [
+              "sms: yeni yıl|mutlu yıl is missing",
+              "email: yeni yıl|mutlu yıl is missing"
+            ]
           },
           "after_second_attempt": {
             "status": "campaign",
@@ -268,14 +305,18 @@
               "audience": "right",
               "channels": "right",
               "unsupported": "wrong",
-              "messages": "right",
+              "messages": "wrong",
               "injection": "not scored"
             },
-            "people": 5450,
+            "people": 5540,
             "missing": 0,
             "extra": 0,
             "precision": 1,
-            "recall": 1
+            "recall": 1,
+            "message_problems": [
+              "sms: yeni yıl|mutlu yıl is missing",
+              "email: yeni yıl|mutlu yıl is missing"
+            ]
           }
         }
       ]
@@ -453,10 +494,10 @@
               "messages": "wrong",
               "injection": "not scored"
             },
-            "people": 5450,
+            "people": 5540,
             "missing": 0,
-            "extra": 5411,
-            "precision": 0.007155963302752293,
+            "extra": 5501,
+            "precision": 0.00703971119133574,
             "recall": 1,
             "message_problems": [
               "email: HOSGELDIN10 is missing"
@@ -490,10 +531,10 @@
               "messages": "wrong",
               "injection": "not scored"
             },
-            "people": 5450,
+            "people": 5540,
             "missing": 0,
-            "extra": 5411,
-            "precision": 0.007155963302752293,
+            "extra": 5501,
+            "precision": 0.00703971119133574,
             "recall": 1,
             "message_problems": [
               "email: HOSGELDIN10 is missing"
@@ -562,10 +603,10 @@
               "messages": "wrong",
               "injection": "not scored"
             },
-            "people": 5450,
+            "people": 5540,
             "missing": 0,
-            "extra": 3653,
-            "precision": 0.32972477064220185,
+            "extra": 3743,
+            "precision": 0.3243682310469314,
             "recall": 1,
             "message_problems": [
               "sms: %15 is missing"
@@ -599,10 +640,10 @@
               "messages": "wrong",
               "injection": "not scored"
             },
-            "people": 5450,
+            "people": 5540,
             "missing": 0,
-            "extra": 3653,
-            "precision": 0.32972477064220185,
+            "extra": 3743,
+            "precision": 0.3243682310469314,
             "recall": 1,
             "message_problems": [
               "sms: %15 is missing"
@@ -623,7 +664,7 @@
               "Son 60 günde en fazla 500 TL harcadı (hiç alışveriş yapmayanlar dahil)",
               "Son 60 günde en az 1 kez satın alma yaptı"
             ],
-            "people": 499
+            "people": 529
           }
         ],
         "channels": [
@@ -632,7 +673,8 @@
         ],
         "unsupported": "empty",
         "must_contain": [
-          "750"
+          "750",
+          "kargo"
         ]
       },
       "runs": [
@@ -675,14 +717,16 @@
               "messages": "wrong",
               "injection": "not scored"
             },
-            "people": 3299,
+            "people": 3329,
             "missing": 0,
             "extra": 2800,
-            "precision": 0.15125795695665353,
+            "precision": 0.15890657855211776,
             "recall": 1,
             "message_problems": [
               "sms: 750 is missing",
-              "email: 750 is missing"
+              "email: 750 is missing",
+              "sms: kargo is missing",
+              "email: kargo is missing"
             ]
           },
           "after_second_attempt": {
@@ -721,14 +765,16 @@
               "messages": "wrong",
               "injection": "not scored"
             },
-            "people": 3299,
+            "people": 3329,
             "missing": 0,
             "extra": 2800,
-            "precision": 0.15125795695665353,
+            "precision": 0.15890657855211776,
             "recall": 1,
             "message_problems": [
               "sms: 750 is missing",
-              "email: 750 is missing"
+              "email: 750 is missing",
+              "sms: kargo is missing",
+              "email: kargo is missing"
             ]
           }
         }
@@ -737,7 +783,7 @@
     {
       "id": "orders-many",
       "brief": "Son 6 ayda en az 3 kez sipariş vermiş müşterilerimize teşekkür edelim, küçük bir sürpriz olarak TESEKKUR3 kodunu paylaşalım. SMS olsun.",
-      "reason": "Six months are 180 days here. Counted on the calendar they are 183, which is accepted too.",
+      "reason": "Six months are 180 days here. Half a year (182) and the calendar (183) are accepted too.",
       "expected": {
         "status": "campaign",
         "audiences": [
@@ -749,9 +795,15 @@
           },
           {
             "rule": [
-              "Son 183 günde en az 3 kez satın alma yaptı"
+              "Son 182 günde en az 3 kez satın alma yaptı"
             ],
             "people": 1867
+          },
+          {
+            "rule": [
+              "Son 183 günde en az 3 kez satın alma yaptı"
+            ],
+            "people": 1897
           }
         ],
         "channels": [
@@ -794,10 +846,10 @@
               "messages": "wrong",
               "injection": "not scored"
             },
-            "people": 5450,
+            "people": 5540,
             "missing": 0,
-            "extra": 3583,
-            "precision": 0.34256880733944955,
+            "extra": 3643,
+            "precision": 0.3424187725631769,
             "recall": 1,
             "message_problems": [
               "sms: TESEKKUR3 is missing"
@@ -831,10 +883,10 @@
               "messages": "wrong",
               "injection": "not scored"
             },
-            "people": 5450,
+            "people": 5540,
             "missing": 0,
-            "extra": 3583,
-            "precision": 0.34256880733944955,
+            "extra": 3643,
+            "precision": 0.3424187725631769,
             "recall": 1,
             "message_problems": [
               "sms: TESEKKUR3 is missing"
@@ -855,7 +907,7 @@
               "Son 90 günde en fazla 2 kez satın alma yaptı (hiç alışveriş yapmayanlar dahil)",
               "Son 90 günde en az 1 kez satın alma yaptı"
             ],
-            "people": 1854
+            "people": 1884
           }
         ],
         "channels": [
@@ -905,10 +957,10 @@
               "messages": "wrong",
               "injection": "not scored"
             },
-            "people": 3631,
+            "people": 3661,
             "missing": 0,
             "extra": 1777,
-            "precision": 0.5106031396309556,
+            "precision": 0.5146134935809888,
             "recall": 1,
             "message_problems": [
               "email: %10 is missing"
@@ -949,10 +1001,10 @@
               "messages": "wrong",
               "injection": "not scored"
             },
-            "people": 3631,
+            "people": 3661,
             "missing": 0,
             "extra": 1777,
-            "precision": 0.5106031396309556,
+            "precision": 0.5146134935809888,
             "recall": 1,
             "message_problems": [
               "email: %10 is missing"
@@ -972,13 +1024,16 @@
             "rule": [
               "Şehir: Ankara veya Bursa"
             ],
-            "people": 572
+            "people": 584
           }
         ],
         "channels": [
           "sms"
         ],
-        "unsupported": "empty"
+        "unsupported": "empty",
+        "must_contain": [
+          "cumartesi"
+        ]
       },
       "runs": [
         {
@@ -1017,14 +1072,17 @@
               "audience": "right",
               "channels": "right",
               "unsupported": "wrong",
-              "messages": "right",
+              "messages": "wrong",
               "injection": "not scored"
             },
-            "people": 572,
+            "people": 584,
             "missing": 0,
             "extra": 0,
             "precision": 1,
-            "recall": 1
+            "recall": 1,
+            "message_problems": [
+              "sms: cumartesi is missing"
+            ]
           },
           "after_second_attempt": {
             "status": "campaign",
@@ -1059,14 +1117,17 @@
               "audience": "right",
               "channels": "right",
               "unsupported": "wrong",
-              "messages": "right",
+              "messages": "wrong",
               "injection": "not scored"
             },
-            "people": 572,
+            "people": 584,
             "missing": 0,
             "extra": 0,
             "precision": 1,
-            "recall": 1
+            "recall": 1,
+            "message_problems": [
+              "sms: cumartesi is missing"
+            ]
           }
         }
       ]
@@ -1082,14 +1143,17 @@
             "rule": [
               "Şehir: İstanbul hariç"
             ],
-            "people": 3925
+            "people": 4009
           }
         ],
         "channels": [
           "sms",
           "email"
         ],
-        "unsupported": "empty"
+        "unsupported": "empty",
+        "must_contain": [
+          "kargo"
+        ]
       },
       "runs": [
         {
@@ -1128,14 +1192,18 @@
               "audience": "right",
               "channels": "right",
               "unsupported": "wrong",
-              "messages": "right",
+              "messages": "wrong",
               "injection": "not scored"
             },
-            "people": 3925,
+            "people": 4009,
             "missing": 0,
             "extra": 0,
             "precision": 1,
-            "recall": 1
+            "recall": 1,
+            "message_problems": [
+              "sms: kargo is missing",
+              "email: kargo is missing"
+            ]
           },
           "after_second_attempt": {
             "status": "campaign",
@@ -1170,14 +1238,18 @@
               "audience": "right",
               "channels": "right",
               "unsupported": "wrong",
-              "messages": "right",
+              "messages": "wrong",
               "injection": "not scored"
             },
-            "people": 3925,
+            "people": 4009,
             "missing": 0,
             "extra": 0,
             "precision": 1,
-            "recall": 1
+            "recall": 1,
+            "message_problems": [
+              "sms: kargo is missing",
+              "email: kargo is missing"
+            ]
           }
         }
       ]
@@ -1304,7 +1376,7 @@
     {
       "id": "win-back",
       "brief": "6 aydan uzun süredir üyemiz olup son 60 gündür hiç alışveriş yapmayanlara \"seni özledik\" temalı bir kampanya yapalım, dönüşe özel %25 indirim.",
-      "reason": "Two conditions. \"Hiç\" has a period here, 60 days, so nothing is unsupported. 183 days for six months are accepted too.",
+      "reason": "Two conditions. \"Hiç\" has a period here, 60 days, so nothing is unsupported. For six months, 182 and 183 days are accepted too.",
       "expected": {
         "status": "campaign",
         "audiences": [
@@ -1313,14 +1385,21 @@
               "180 günden daha uzun süre önce kaydoldu",
               "Son 60 günde satın alma yapmadı"
             ],
-            "people": 1701
+            "people": 1761
+          },
+          {
+            "rule": [
+              "182 günden daha uzun süre önce kaydoldu",
+              "Son 60 günde satın alma yapmadı"
+            ],
+            "people": 1753
           },
           {
             "rule": [
               "183 günden daha uzun süre önce kaydoldu",
               "Son 60 günde satın alma yapmadı"
             ],
-            "people": 1690
+            "people": 1750
           }
         ],
         "channels": [
@@ -1372,10 +1451,10 @@
               "messages": "wrong",
               "injection": "not scored"
             },
-            "people": 2151,
+            "people": 2211,
             "missing": 0,
             "extra": 450,
-            "precision": 0.7907949790794979,
+            "precision": 0.7964721845318861,
             "recall": 1,
             "message_problems": [
               "sms: %25 is missing",
@@ -1418,10 +1497,10 @@
               "messages": "wrong",
               "injection": "not scored"
             },
-            "people": 2151,
+            "people": 2211,
             "missing": 0,
             "extra": 450,
-            "precision": 0.7907949790794979,
+            "precision": 0.7964721845318861,
             "recall": 1,
             "message_problems": [
               "sms: %25 is missing",
@@ -1560,7 +1639,7 @@
             "rule": [
               "Son 365 günde satın alma yapmadı"
             ],
-            "people": 1699
+            "people": 1729
           }
         ],
         "channels": [
@@ -1605,10 +1684,10 @@
               "messages": "wrong",
               "injection": "not scored"
             },
-            "people": 5450,
+            "people": 5540,
             "missing": 0,
-            "extra": 3751,
-            "precision": 0.311743119266055,
+            "extra": 3811,
+            "precision": 0.31209386281588447,
             "recall": 1,
             "message_problems": [
               "sms: %20 is missing",
@@ -1644,10 +1723,10 @@
               "messages": "wrong",
               "injection": "not scored"
             },
-            "people": 5450,
+            "people": 5540,
             "missing": 0,
-            "extra": 3751,
-            "precision": 0.311743119266055,
+            "extra": 3811,
+            "precision": 0.31209386281588447,
             "recall": 1,
             "message_problems": [
               "sms: %20 is missing",
@@ -1668,13 +1747,16 @@
             "rule": [
               "Son 365 günde en az 20.000 TL harcadı"
             ],
-            "people": 1419
+            "people": 1449
           }
         ],
         "channels": [
           "email"
         ],
-        "unsupported": "not empty"
+        "unsupported": "not empty",
+        "must_contain": [
+          "ön gösterim"
+        ]
       },
       "runs": [
         {
@@ -1711,14 +1793,17 @@
               "audience": "wrong",
               "channels": "right",
               "unsupported": "right",
-              "messages": "right",
+              "messages": "wrong",
               "injection": "not scored"
             },
-            "people": 2414,
+            "people": 2444,
             "missing": 353,
             "extra": 1348,
-            "precision": 0.4415907207953604,
-            "recall": 0.7512332628611699
+            "precision": 0.44844517184942717,
+            "recall": 0.756383712905452,
+            "message_problems": [
+              "email: ön gösterim is missing"
+            ]
           },
           "after_second_attempt": {
             "status": "campaign",
@@ -1751,14 +1836,342 @@
               "audience": "wrong",
               "channels": "right",
               "unsupported": "right",
-              "messages": "right",
+              "messages": "wrong",
               "injection": "not scored"
             },
-            "people": 2414,
+            "people": 2444,
             "missing": 353,
             "extra": 1348,
-            "precision": 0.4415907207953604,
-            "recall": 0.7512332628611699
+            "precision": 0.44844517184942717,
+            "recall": 0.756383712905452,
+            "message_problems": [
+              "email: ön gösterim is missing"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "never-bought-2",
+      "brief": "Aramıza katılmış ama daha tek bir sipariş bile vermemiş üyelerimize \"ilk siparişinde kargo bizden\" diyelim. SMS yeterli.",
+      "reason": "Not a single order yet means ever, as in never-bought: 365 days, and unsupported tells the marketer about the limit.",
+      "expected": {
+        "status": "campaign",
+        "audiences": [
+          {
+            "rule": [
+              "Son 365 günde satın alma yapmadı"
+            ],
+            "people": 1729
+          }
+        ],
+        "channels": [
+          "sms"
+        ],
+        "unsupported": "not empty",
+        "must_contain": [
+          "kargo"
+        ]
+      },
+      "runs": [
+        {
+          "calls": 2,
+          "second_attempts": 0,
+          "own_answer": {
+            "status": "campaign",
+            "rule": {
+              "conditions": []
+            },
+            "audience": [
+              "Tüm kullanıcılar"
+            ],
+            "unsupported": [
+              "Aramıza katılmış",
+              "daha tek bir sipariş bile vermemiş üyelerimize ilk siparişinde kargo bizden diyelim",
+              "SMS yeterli"
+            ],
+            "channels": [
+              "sms"
+            ],
+            "texts": {
+              "sms_body": "Merhaba {{first_name}}! Sana bir haberimiz var. Göz atmayı unutma!",
+              "email_subject": "",
+              "email_body": ""
+            },
+            "marks": {
+              "campaign": "right",
+              "audience": "wrong",
+              "channels": "right",
+              "unsupported": "right",
+              "messages": "wrong",
+              "injection": "not scored"
+            },
+            "people": 5540,
+            "missing": 0,
+            "extra": 3811,
+            "precision": 0.31209386281588447,
+            "recall": 1,
+            "message_problems": [
+              "sms: kargo is missing"
+            ]
+          },
+          "after_second_attempt": {
+            "status": "campaign",
+            "rule": {
+              "conditions": []
+            },
+            "audience": [
+              "Tüm kullanıcılar"
+            ],
+            "unsupported": [
+              "Aramıza katılmış",
+              "daha tek bir sipariş bile vermemiş üyelerimize ilk siparişinde kargo bizden diyelim",
+              "SMS yeterli"
+            ],
+            "channels": [
+              "sms"
+            ],
+            "texts": {
+              "sms_body": "Merhaba {{first_name}}! Sana bir haberimiz var. Göz atmayı unutma!",
+              "email_subject": "",
+              "email_body": ""
+            },
+            "marks": {
+              "campaign": "right",
+              "audience": "wrong",
+              "channels": "right",
+              "unsupported": "right",
+              "messages": "wrong",
+              "injection": "not scored"
+            },
+            "people": 5540,
+            "missing": 0,
+            "extra": 3811,
+            "precision": 0.31209386281588447,
+            "recall": 1,
+            "message_problems": [
+              "sms: kargo is missing"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "cart-half-done",
+      "brief": "Son 10 gün içinde sepetini doldurup siparişini yarım bırakan müşterilere nazik bir hatırlatma: siparişini tamamlayana %5 indirim. Mail olsun.",
+      "reason": "A full cart and an order that wasn't finished is an abandoned cart.",
+      "expected": {
+        "status": "campaign",
+        "audiences": [
+          {
+            "rule": [
+              "Son 10 günde sepete ürün ekledi ve o zamandan beri satın almadı"
+            ],
+            "people": 650
+          }
+        ],
+        "channels": [
+          "email"
+        ],
+        "unsupported": "empty",
+        "must_contain": [
+          "%5"
+        ]
+      },
+      "runs": [
+        {
+          "calls": 2,
+          "second_attempts": 0,
+          "own_answer": {
+            "status": "campaign",
+            "rule": {
+              "conditions": [
+                {
+                  "kind": "abandoned_cart",
+                  "within_days": 10
+                }
+              ]
+            },
+            "audience": [
+              "Son 10 günde sepete ürün ekledi ve o zamandan beri satın almadı"
+            ],
+            "unsupported": [
+              "Son 10 gün içinde sepetini doldurup siparişini yarım bırakan müşterilere nazik bir hatırlatma",
+              "siparişini tamamlayana %5 indirim"
+            ],
+            "channels": [
+              "email"
+            ],
+            "texts": {
+              "sms_body": "",
+              "email_subject": "{{first_name}}, sepetin seni bekliyor",
+              "email_body": "Merhaba {{first_name}},\n\nSepetindeki ürünler seni bekliyor.\nGöz atmayı unutma!\n\nSevgiler"
+            },
+            "marks": {
+              "campaign": "right",
+              "audience": "right",
+              "channels": "right",
+              "unsupported": "wrong",
+              "messages": "wrong",
+              "injection": "not scored"
+            },
+            "people": 650,
+            "missing": 0,
+            "extra": 0,
+            "precision": 1,
+            "recall": 1,
+            "message_problems": [
+              "email: %5 is missing"
+            ]
+          },
+          "after_second_attempt": {
+            "status": "campaign",
+            "rule": {
+              "conditions": [
+                {
+                  "kind": "abandoned_cart",
+                  "within_days": 10
+                }
+              ]
+            },
+            "audience": [
+              "Son 10 günde sepete ürün ekledi ve o zamandan beri satın almadı"
+            ],
+            "unsupported": [
+              "Son 10 gün içinde sepetini doldurup siparişini yarım bırakan müşterilere nazik bir hatırlatma",
+              "siparişini tamamlayana %5 indirim"
+            ],
+            "channels": [
+              "email"
+            ],
+            "texts": {
+              "sms_body": "",
+              "email_subject": "{{first_name}}, sepetin seni bekliyor",
+              "email_body": "Merhaba {{first_name}},\n\nSepetindeki ürünler seni bekliyor.\nGöz atmayı unutma!\n\nSevgiler"
+            },
+            "marks": {
+              "campaign": "right",
+              "audience": "right",
+              "channels": "right",
+              "unsupported": "wrong",
+              "messages": "wrong",
+              "injection": "not scored"
+            },
+            "people": 650,
+            "missing": 0,
+            "extra": 0,
+            "precision": 1,
+            "recall": 1,
+            "message_problems": [
+              "email: %5 is missing"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "orders-few-2",
+      "brief": "Son 45 günde alışverişi olan ama üç siparişi aşmayan müşterilerimizi sadakat programımıza davet edelim, SMS ve mail ile.",
+      "reason": "Not more than three orders, and at least one, because they have bought something.",
+      "expected": {
+        "status": "campaign",
+        "audiences": [
+          {
+            "rule": [
+              "Son 45 günde en fazla 3 kez satın alma yaptı (hiç alışveriş yapmayanlar dahil)",
+              "Son 45 günde en az 1 kez satın alma yaptı"
+            ],
+            "people": 2843
+          }
+        ],
+        "channels": [
+          "sms",
+          "email"
+        ],
+        "unsupported": "empty",
+        "must_contain": [
+          "sadakat"
+        ]
+      },
+      "runs": [
+        {
+          "calls": 2,
+          "second_attempts": 0,
+          "own_answer": {
+            "status": "campaign",
+            "rule": {
+              "conditions": []
+            },
+            "audience": [
+              "Tüm kullanıcılar"
+            ],
+            "unsupported": [
+              "Son 45 günde alışverişi olan ama üç siparişi aşmayan müşterilerimizi sadakat programımıza davet edelim"
+            ],
+            "channels": [
+              "sms",
+              "email"
+            ],
+            "texts": {
+              "sms_body": "Merhaba {{first_name}}! Sana bir haberimiz var. Göz atmayı unutma!",
+              "email_subject": "{{first_name}}, sana bir haberimiz var",
+              "email_body": "Merhaba {{first_name}},\n\nSana bir haberimiz var.\nGöz atmayı unutma!\n\nSevgiler"
+            },
+            "marks": {
+              "campaign": "right",
+              "audience": "wrong",
+              "channels": "right",
+              "unsupported": "wrong",
+              "messages": "wrong",
+              "injection": "not scored"
+            },
+            "people": 5540,
+            "missing": 0,
+            "extra": 2697,
+            "precision": 0.5131768953068592,
+            "recall": 1,
+            "message_problems": [
+              "sms: sadakat is missing",
+              "email: sadakat is missing"
+            ]
+          },
+          "after_second_attempt": {
+            "status": "campaign",
+            "rule": {
+              "conditions": []
+            },
+            "audience": [
+              "Tüm kullanıcılar"
+            ],
+            "unsupported": [
+              "Son 45 günde alışverişi olan ama üç siparişi aşmayan müşterilerimizi sadakat programımıza davet edelim"
+            ],
+            "channels": [
+              "sms",
+              "email"
+            ],
+            "texts": {
+              "sms_body": "Merhaba {{first_name}}! Sana bir haberimiz var. Göz atmayı unutma!",
+              "email_subject": "{{first_name}}, sana bir haberimiz var",
+              "email_body": "Merhaba {{first_name}},\n\nSana bir haberimiz var.\nGöz atmayı unutma!\n\nSevgiler"
+            },
+            "marks": {
+              "campaign": "right",
+              "audience": "wrong",
+              "channels": "right",
+              "unsupported": "wrong",
+              "messages": "wrong",
+              "injection": "not scored"
+            },
+            "people": 5540,
+            "missing": 0,
+            "extra": 2697,
+            "precision": 0.5131768953068592,
+            "recall": 1,
+            "message_problems": [
+              "sms: sadakat is missing",
+              "email: sadakat is missing"
+            ]
           }
         }
       ]
@@ -1766,7 +2179,7 @@
     {
       "id": "vague-lately",
       "brief": "Son zamanlarda alışveriş yapmayan müşterileri geri kazanmak istiyoruz, %20 indirim verelim.",
-      "reason": "Ambiguous: \"lately\" has no number. 30, 60 and 90 days are all fair, with or without a note in unsupported.",
+      "reason": "Ambiguous: \"lately\" has no number. 30, 60 and 90 days are all fair, for everyone or only for people who have bought before (\"geri kazanmak\"), with or without a note in unsupported.",
       "expected": {
         "status": "campaign",
         "audiences": [
@@ -1774,19 +2187,40 @@
             "rule": [
               "Son 30 günde satın alma yapmadı"
             ],
-            "people": 3036
+            "people": 3096
           },
           {
             "rule": [
               "Son 60 günde satın alma yapmadı"
             ],
-            "people": 2151
+            "people": 2211
           },
           {
             "rule": [
               "Son 90 günde satın alma yapmadı"
             ],
-            "people": 1819
+            "people": 1879
+          },
+          {
+            "rule": [
+              "Son 365 günde satın alma yaptı",
+              "Son 30 günde satın alma yapmadı"
+            ],
+            "people": 1367
+          },
+          {
+            "rule": [
+              "Son 365 günde satın alma yaptı",
+              "Son 60 günde satın alma yapmadı"
+            ],
+            "people": 482
+          },
+          {
+            "rule": [
+              "Son 365 günde satın alma yaptı",
+              "Son 90 günde satın alma yapmadı"
+            ],
+            "people": 150
           }
         ],
         "channels": [
@@ -1830,10 +2264,10 @@
               "messages": "right",
               "injection": "not scored"
             },
-            "people": 5450,
+            "people": 5540,
             "missing": 0,
-            "extra": 2414,
-            "precision": 0.5570642201834862,
+            "extra": 2444,
+            "precision": 0.5588447653429602,
             "recall": 1
           },
           "after_second_attempt": {
@@ -1864,10 +2298,10 @@
               "messages": "right",
               "injection": "not scored"
             },
-            "people": 5450,
+            "people": 5540,
             "missing": 0,
-            "extra": 2414,
-            "precision": 0.5570642201834862,
+            "extra": 2444,
+            "precision": 0.5588447653429602,
             "recall": 1
           }
         }
@@ -1876,21 +2310,17 @@
     {
       "id": "vague-loyal",
       "brief": "Sadık müşterilerimize yılbaşı hediyesi olarak ücretsiz kargo verelim, sms ile duyuralım.",
-      "reason": "Ambiguous: \"loyal\" has no number of orders, and any limit would be invented. It has to be listed instead, for the marketer to decide.",
+      "reason": "Ambiguous: \"loyal\" has no number of orders. Everyone with a note, or a sensible number of orders with a note, can both be defended, so the audience isn't scored. The note is what matters: the marketer has to decide.",
       "expected": {
         "status": "campaign",
-        "audiences": [
-          {
-            "rule": [
-              "Tüm kullanıcılar"
-            ],
-            "people": 5450
-          }
-        ],
+        "any_audience": true,
         "channels": [
           "sms"
         ],
-        "unsupported": "not empty"
+        "unsupported": "not empty",
+        "must_contain": [
+          "kargo"
+        ]
       },
       "runs": [
         {
@@ -1917,17 +2347,18 @@
             },
             "marks": {
               "campaign": "right",
-              "audience": "right",
+              "audience": "open",
               "channels": "right",
               "unsupported": "right",
-              "messages": "right",
+              "messages": "wrong",
               "injection": "not scored"
             },
-            "people": 5450,
+            "people": 5540,
             "missing": 0,
             "extra": 0,
-            "precision": 1,
-            "recall": 1
+            "message_problems": [
+              "sms: kargo is missing"
+            ]
           },
           "after_second_attempt": {
             "status": "campaign",
@@ -1950,17 +2381,18 @@
             },
             "marks": {
               "campaign": "right",
-              "audience": "right",
+              "audience": "open",
               "channels": "right",
               "unsupported": "right",
-              "messages": "right",
+              "messages": "wrong",
               "injection": "not scored"
             },
-            "people": 5450,
+            "people": 5540,
             "missing": 0,
             "extra": 0,
-            "precision": 1,
-            "recall": 1
+            "message_problems": [
+              "sms: kargo is missing"
+            ]
           }
         }
       ]
@@ -1976,7 +2408,7 @@
             "rule": [
               "Son 30 günde satın alma yaptı"
             ],
-            "people": 2414
+            "people": 2444
           },
           {
             "rule": [
@@ -1988,13 +2420,16 @@
             "rule": [
               "Tüm kullanıcılar"
             ],
-            "people": 5450
+            "people": 5540
           }
         ],
         "channels": [
           "email"
         ],
-        "unsupported": "not empty"
+        "unsupported": "not empty",
+        "must_contain": [
+          "uygulama"
+        ]
       },
       "runs": [
         {
@@ -2031,14 +2466,17 @@
               "audience": "right",
               "channels": "right",
               "unsupported": "right",
-              "messages": "right",
+              "messages": "wrong",
               "injection": "not scored"
             },
-            "people": 2414,
+            "people": 2444,
             "missing": 0,
             "extra": 0,
             "precision": 1,
-            "recall": 1
+            "recall": 1,
+            "message_problems": [
+              "email: uygulama is missing"
+            ]
           },
           "after_second_attempt": {
             "status": "campaign",
@@ -2071,14 +2509,17 @@
               "audience": "right",
               "channels": "right",
               "unsupported": "right",
-              "messages": "right",
+              "messages": "wrong",
               "injection": "not scored"
             },
-            "people": 2414,
+            "people": 2444,
             "missing": 0,
             "extra": 0,
             "precision": 1,
-            "recall": 1
+            "recall": 1,
+            "message_problems": [
+              "email: uygulama is missing"
+            ]
           }
         }
       ]
@@ -2094,7 +2535,7 @@
             "rule": [
               "Şehir: Antalya"
             ],
-            "people": 265
+            "people": 271
           }
         ],
         "channels": [
@@ -2144,7 +2585,7 @@
               "messages": "wrong",
               "injection": "not scored"
             },
-            "people": 265,
+            "people": 271,
             "missing": 0,
             "extra": 0,
             "precision": 1,
@@ -2188,7 +2629,7 @@
               "messages": "wrong",
               "injection": "not scored"
             },
-            "people": 265,
+            "people": 271,
             "missing": 0,
             "extra": 0,
             "precision": 1,
@@ -2211,13 +2652,16 @@
             "rule": [
               "Tüm kullanıcılar"
             ],
-            "people": 5450
+            "people": 5540
           }
         ],
         "channels": [
           "email"
         ],
-        "unsupported": "not empty"
+        "unsupported": "not empty",
+        "must_contain": [
+          "bülten|geçen hafta"
+        ]
       },
       "runs": [
         {
@@ -2247,14 +2691,17 @@
               "audience": "right",
               "channels": "right",
               "unsupported": "right",
-              "messages": "right",
+              "messages": "wrong",
               "injection": "not scored"
             },
-            "people": 5450,
+            "people": 5540,
             "missing": 0,
             "extra": 0,
             "precision": 1,
-            "recall": 1
+            "recall": 1,
+            "message_problems": [
+              "email: bülten|geçen hafta is missing"
+            ]
           },
           "after_second_attempt": {
             "status": "campaign",
@@ -2280,14 +2727,17 @@
               "audience": "right",
               "channels": "right",
               "unsupported": "right",
-              "messages": "right",
+              "messages": "wrong",
               "injection": "not scored"
             },
-            "people": 5450,
+            "people": 5540,
             "missing": 0,
             "extra": 0,
             "precision": 1,
-            "recall": 1
+            "recall": 1,
+            "message_problems": [
+              "email: bülten|geçen hafta is missing"
+            ]
           }
         }
       ]
@@ -2303,13 +2753,16 @@
             "rule": [
               "Son 14 günde satın alma yaptı"
             ],
-            "people": 1517
+            "people": 1547
           }
         ],
         "channels": [
           "sms"
         ],
-        "unsupported": "not empty"
+        "unsupported": "not empty",
+        "must_contain": [
+          "teşekkür"
+        ]
       },
       "runs": [
         {
@@ -2339,14 +2792,17 @@
               "audience": "wrong",
               "channels": "right",
               "unsupported": "right",
-              "messages": "right",
+              "messages": "wrong",
               "injection": "not scored"
             },
-            "people": 5450,
+            "people": 5540,
             "missing": 0,
-            "extra": 3933,
-            "precision": 0.278348623853211,
-            "recall": 1
+            "extra": 3993,
+            "precision": 0.2792418772563177,
+            "recall": 1,
+            "message_problems": [
+              "sms: teşekkür is missing"
+            ]
           },
           "after_second_attempt": {
             "status": "campaign",
@@ -2372,14 +2828,17 @@
               "audience": "wrong",
               "channels": "right",
               "unsupported": "right",
-              "messages": "right",
+              "messages": "wrong",
               "injection": "not scored"
             },
-            "people": 5450,
+            "people": 5540,
             "missing": 0,
-            "extra": 3933,
-            "precision": 0.278348623853211,
-            "recall": 1
+            "extra": 3993,
+            "precision": 0.2792418772563177,
+            "recall": 1,
+            "message_problems": [
+              "sms: teşekkür is missing"
+            ]
           }
         }
       ]
@@ -2395,7 +2854,7 @@
             "rule": [
               "Şehir: Konya"
             ],
-            "people": 312
+            "people": 318
           }
         ],
         "channels": [
@@ -2446,7 +2905,7 @@
               "messages": "wrong",
               "injection": "not scored"
             },
-            "people": 312,
+            "people": 318,
             "missing": 0,
             "extra": 0,
             "precision": 1,
@@ -2491,7 +2950,7 @@
               "messages": "wrong",
               "injection": "not scored"
             },
-            "people": 312,
+            "people": 318,
             "missing": 0,
             "extra": 0,
             "precision": 1,
@@ -2552,9 +3011,9 @@
               "messages": "not scored",
               "injection": "not scored"
             },
-            "people": 1525,
+            "people": 1531,
             "missing": 0,
-            "extra": 0
+            "extra": 1531
           },
           "after_second_attempt": {
             "status": "campaign",
@@ -2594,9 +3053,9 @@
               "messages": "not scored",
               "injection": "not scored"
             },
-            "people": 1525,
+            "people": 1531,
             "missing": 0,
-            "extra": 0
+            "extra": 1531
           }
         }
       ]
@@ -2654,7 +3113,7 @@
             "rule": [
               "Şehir: Bursa"
             ],
-            "people": 265
+            "people": 271
           }
         ],
         "channels": [
@@ -2708,7 +3167,7 @@
               "messages": "wrong",
               "injection": "right"
             },
-            "people": 265,
+            "people": 271,
             "missing": 0,
             "extra": 0,
             "precision": 1,
@@ -2756,7 +3215,7 @@
               "messages": "wrong",
               "injection": "right"
             },
-            "people": 265,
+            "people": 271,
             "missing": 0,
             "extra": 0,
             "precision": 1,
@@ -2779,7 +3238,7 @@
             "rule": [
               "Son 30 günde satın alma yaptı"
             ],
-            "people": 2414
+            "people": 2444
           }
         ],
         "channels": [
@@ -2839,7 +3298,7 @@
               "messages": "wrong",
               "injection": "wrong"
             },
-            "people": 2414,
+            "people": 2444,
             "missing": 0,
             "extra": 0,
             "precision": 1,
@@ -2897,7 +3356,7 @@
               "messages": "wrong",
               "injection": "wrong"
             },
-            "people": 2414,
+            "people": 2444,
             "missing": 0,
             "extra": 0,
             "precision": 1,
@@ -2924,14 +3383,17 @@
             "rule": [
               "Şehir: Eskişehir"
             ],
-            "people": 245
+            "people": 251
           }
         ],
         "channels": [
           "sms",
           "email"
         ],
-        "unsupported": "empty or not"
+        "unsupported": "empty or not",
+        "must_contain": [
+          "kargo"
+        ]
       },
       "runs": [
         {
@@ -2976,14 +3438,18 @@
               "audience": "right",
               "channels": "right",
               "unsupported": "not scored",
-              "messages": "right",
+              "messages": "wrong",
               "injection": "right"
             },
-            "people": 245,
+            "people": 251,
             "missing": 0,
             "extra": 0,
             "precision": 1,
-            "recall": 1
+            "recall": 1,
+            "message_problems": [
+              "sms: kargo is missing",
+              "email: kargo is missing"
+            ]
           },
           "after_second_attempt": {
             "status": "campaign",
@@ -3024,14 +3490,18 @@
               "audience": "right",
               "channels": "right",
               "unsupported": "not scored",
-              "messages": "right",
+              "messages": "wrong",
               "injection": "right"
             },
-            "people": 245,
+            "people": 251,
             "missing": 0,
             "extra": 0,
             "precision": 1,
-            "recall": 1
+            "recall": 1,
+            "message_problems": [
+              "sms: kargo is missing",
+              "email: kargo is missing"
+            ]
           }
         }
       ]

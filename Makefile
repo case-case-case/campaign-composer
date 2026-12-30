@@ -20,8 +20,10 @@ test-go:
 test-web:
 	$(COMPOSE_TEST) run --rm --build --no-deps web-test
 
-# Asks the mock or, with a key and EVAL_CONFIRM=yes, Claude. The traps are for
-# Ctrl-C, which must not leave the containers behind either.
+# Asks the mock or, with a key, Claude. Claude costs money and needs a yes that is
+# typed behind "make eval": one in .env or in the shell would confirm every later
+# run. The traps are for Ctrl-C, which must not leave the containers behind either.
+EVAL_YES = $(if $(findstring command line,$(origin EVAL_CONFIRM)),$(filter yes,$(EVAL_CONFIRM)))
 eval:
 	@trap '$(COMPOSE_EVAL) down' EXIT; trap 'exit 130' INT TERM; \
-	$(COMPOSE_EVAL) run --rm --build eval
+	$(COMPOSE_EVAL) run --rm --build eval /app/eval --confirm=$(EVAL_YES)
