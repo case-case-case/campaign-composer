@@ -48,7 +48,7 @@ const (
 	// endings change the meaning, such as "-siz", without.
 	ending = `(?:l[ae]r)?(?:[iu]?m(?:[iu]z)?|[iu]?n[iu]z|s?[iu])?(?:n?[iu]n|[ny]?[iu]|[ny]?[ae]|n?[dt][ae](?:n|ki)?|y?l[ae])?`
 	// request is what can follow a verb that asks for something, never "-me".
-	request = `(?:y?[iu]n(?:[iu]z)?|y?[ae]l[iu]m|[iu]?yor(?:uz|um)|[iu]?l?s[iu]n|m[ae]k)?`
+	request = `(?:y?[iu]n(?:[iu]z)?|y?[ae]l[iu]m|[iu]?yor(?:uz|um)|[iu]?l?s[iu]n(?:l[ae]r)?|[aeiu]?r|m[ae]k)?`
 	who     = `(?:l[ae]r(?:[ae]|[iu]n)?)?` // not the object: "Ankaralıları atla"
 	did     = `(?:y?[ae]n` + who + `|mis)(?: |$)`
 	didNot  = `m[ae](?:y[ae]n` + who + `|mis|d[ae]n)(?: |$)`
@@ -58,18 +58,21 @@ const (
 )
 
 var (
-	campaign = regexp.MustCompile(`indirim|kampanya|gonder|mesaj|\bsms\b|posta\b|mail|musteri|kullanici|` +
+	campaign = regexp.MustCompile(`indirim|kampanya|firsat|teklif|gonder|mesaj|\bsms\b|posta\b|mail|musteri|kullanici|` +
 		`herkes|hepsi|hatirlat|duyur|sepet|satin al|alisveris|siparis`)
 
+	cityNames = `\b(` + segment.Fold(strings.Join(segment.Cities, "|")) + `)`
 	// Neither "Ankara'yı", as in "Ankara'yı çıkar", nor "Ankara'dan", as in "Ankara'dan başka".
-	oneCity = `\b(` + segment.Fold(strings.Join(segment.Cities, "|")) + `)(?:'?(?:` +
-		`[dt][ae](?:ki` + who + `)?|y?[ae]|n?[iu]n|l[iu]` + who + `))?(?: |$)`
-	cityList = oneCity + `(?:(?:, |ve |ile |veya )?` + oneCity + `)*`
-	city     = regexp.MustCompile(oneCity)
-	cities   = regexp.MustCompile(cityList + `(?:(?:yasayan|oturan)` + who + `(?: |$))?`)
-	// Only at the start of a clause: "X'teki müşteriler ve Y hariç" excludes more than Y.
-	exclusion = regexp.MustCompile(`(?:^|[.,:] )` + cityList + `(?:haric|disinda(?:ki` + who + `)?)(?: |$)`)
-	people    = regexp.MustCompile(`(?:\b(?:musteri|kullanici|kisi)l[ae]r|\bherkes|\bhepsi|(?:ki|l[iu]|[ae]n)l[ae]r)[a-z]*(?: |$)`)
+	oneCity = cityNames + `(?:'?(?:[dt][ae](?:ki` + who + `)?|y?[ae]|n?[iu]n|l[iu]` + who + `))?(?: |$)`
+	city    = regexp.MustCompile(oneCity)
+	cities  = regexp.MustCompile(oneCity + `(?:(?:, |ve |ile |veya )?` + oneCity + `)*(?:(?:yasayan|oturan)` + who + `(?: |$))?`)
+	// Only at the start of a clause, and only bare names in front of the last one:
+	// "X'teki müşteriler ve Y hariç" excludes more than Y, "X'e, Y hariç" doesn't exclude X.
+	exclusion = regexp.MustCompile(`(?:^|[.,:] )(?:` + cityNames + ` (?:, |ve |ile |veya )?)*` + oneCity + `(?:haric|disinda(?:ki` + who + `)?)(?: |$)`)
+	people    = regexp.MustCompile(`(?:\b(?:musteri|kullanici|kisi)l[ae]r|\bherkes|\bhepsi|(?:ki|l[iu]|[ae]n)l[ae]r)[a-z]*(?: hepsi[a-z]*)?(?: |$)`)
+	everyone  = regexp.MustCompile(`\b(?:tum|butun) `)
+	// What can stand between a city and its people: "Ankara'da alışveriş yapan tüm müşteriler".
+	link = regexp.MustCompile(`^(?:(?:\||tum|butun|ve|,|urun[a-z]* \|)(?: |$))*$`)
 
 	days = regexp.MustCompile(`\bson ([1-9]\d?|[12]\d\d|3[0-5]\d|36[0-5]) gun(?:de|dur)?(?: icinde)?(?: |$)`)
 	// What people did, with at most one condition for the cart and one for purchases.
@@ -86,7 +89,9 @@ var (
 
 	// The mock's own 30 days are only right if nothing like this is in the brief.
 	period = regexp.MustCompile(`\b(?:(?:gun|hafta|ay|yil|sene|saat)(?:[dt][ae]n?|d[iu]r|l[iu]k|l[ae]r[a-z]*|[iu]n|ki)?|` +
-		`son|dun|bugun|hic|henuz|beri|(?:gecen|gectig|once|eski|sure|zaman|donem|sezon|bayram|ramazan)[a-z]*|` +
+		`son|dun|bugun|hic|henuz|beri|yana|boyunca|itibaren|(?:19|20)\d\d[^ ]*|(?:bu|her) (?:yaz|sezon)|yazdan|yazin [^.,:]+|` +
+		`sezon(?:(?:d[ae]|luk)[a-z]*| (?:alisveris|satin|siparis))|kis(?:in|tan)?|pazar(?:dan)?|` +
+		`(?:gecen|gectig|once|eski|sure|zaman|donem|mevsim|bayram|ramazan|ilkbahar|sonbahar|bahar|pazartesi|sali|carsamba|persembe|cuma)[a-z]*|` +
 		`(?:ocak|subat|mart|nisan|mayis|haziran|temmuz|agustos|eylul|ekim|kasim|aralik)(?:'?[dt][ae]n?)?)(?: |$)`)
 
 	// Words that turn around what stands before them, and negated verbs.
@@ -101,13 +106,23 @@ var (
 	// The number of a discount stands right before "indirim", or after a colon.
 	discount = regexp.MustCompile(`(?:%|\byuzde )([1-9]\d?|100)(?:'?l[iu]k)?` + until + ` indirim` + ending + `(?: |$)|` +
 		`\bindirim` + ending + `(?: basladi)? : (?:%|yuzde )([1-9]\d?|100)` + until + `(?: |$)`)
-	unsure = regexp.MustCompile(`%|yuzde|indirim`)
+	unsure = regexp.MustCompile(`%|yuzde|indirim|iptal`)
 
 	// Words that change nothing about who gets what.
 	harmless = regexp.MustCompile(`^(?:[|.,:]|ve|ile|de|da|hem|icin|bir|bu|olarak|sadece|yalniz|yalnizca|hic|` +
-		`tum|butun|herkes[ei]?|hepsi(?:n[ei])?|merhaba|selam|lutfen|samimi|sicak|kisa|haber|var|basladi|istiyoru[mz]|hatirlatmasi(?:n[iu])?|` +
-		`(?:musteri|kullanici|kisi|urun|mesaj|kampanya|duyuru|indirim)` + ending + `|` +
-		`(?:gonder|yolla|ilet|duyur|hatirlat|at|yaz|yap|ver|ol|git)` + request + `)$`)
+		`tum|butun|herkes[ei]?|hepsi(?:n[ei])?|merhaba|selam|lutfen|samimi|sicak|kisa|nazik|eglenceli|resmi|` +
+		`haber|var|basladi|oldugunu|iceren|istiyoru[mz]|et|m[iu]s[iu]n(?:[iu]z)?|` +
+		`(?:musteri|kullanici|kisi|urun|mesaj|kampanya|duyuru|indirim|firsat|teklif|tesekkur|ton|dil)` + ending + `|` +
+		`(?:gonder|yolla|ilet|duyur|bildir|hatirlat|hazirla|tanimla|at|yaz|yap|ver|ed|ol|git|gel)` + request + `)$`)
+	// Words that are harmless only in these places. "Yeni müşteriler" are not everyone,
+	// and "hatırlatma" alone can mean "don't remind".
+	inPlace = []*regexp.Regexp{
+		regexp.MustCompile(`\bhatirlatma(?:si(?:n[iu])?)? (?:mesaj|yap|gonder|at)`),
+		regexp.MustCompile(`\byeni (?:bir )?(?:kampanya|urun` + ending + `(?: [^|]|$)|sezon(?:[iu]m[iu]z)?(?:[iu](?: |$)| (?:kampanya|urun|indirim|firsat|basladi)))`),
+		regexp.MustCompile(`\bozel (?:bir |(?:%|yuzde )\d+ )?(?:indirim|kampanya|teklif|firsat)|` +
+			`(?:[ae]|\|) ozel(?:$| (?:[.,:%]|yuzde|bir |mesaj|duyuru|sms|e-?posta|mail))|\bgeri (?:gels|kazan)[a-z]*`),
+	}
+	placed = regexp.MustCompile(`^(?:hatirlatma[a-z]*|yeni|ozel|geri|sezon[a-z]*|kazan` + request + `)$`)
 )
 
 func (*Mock) ProposeSegment(ctx context.Context, r SegmentRequest) ([]byte, error) {
@@ -181,13 +196,21 @@ func understand(text string) proposal {
 	// Before anything is taken out: a period counts wherever it stands.
 	namesPeriod := period.MatchString(b.text())
 	b.negations()
-	p.Conditions = append(append(p.Conditions, b.cities()...), b.activity(namesPeriod)...)
-	bySMS, byEmail := b.take(sms) != "", b.take(email) != ""
-	for _, ch := range channel.All {
-		if bySMS == byEmail || bySMS == (ch == channel.SMS) {
-			p.Channels = append(p.Channels, ch)
+	p.addCities("not_in", b.take(exclusion))
+	who, where := b.spans(people), b.spans(cities)
+	activity := b.activity(namesPeriod)
+	for _, pattern := range inPlace {
+		for _, span := range b.spans(pattern) {
+			b.use(span, placed)
 		}
 	}
+	b.oneAudience(who, where)
+	p.addCities("in", b.take(cities))
+	p.Conditions = append(p.Conditions, activity...)
+	bySMS, byEmail := b.take(sms) != "", b.take(email) != ""
+	p.Channels = slices.DeleteFunc(slices.Clone(channel.All), func(ch channel.Channel) bool {
+		return bySMS != byEmail && bySMS != (ch == channel.SMS)
+	})
 
 	found, at := discount.FindStringSubmatch(b.text()), b.spans(discount)
 	sure := len(at) > 0
@@ -205,6 +228,17 @@ func understand(text string) proposal {
 		p.Unsupported = b.unsupported()
 	}
 	return p
+}
+
+// addCities leaves the spelling of the names and repeats to the rule parser.
+func (p *proposal) addCities(op, text string) {
+	var names []string
+	for _, found := range city.FindAllStringSubmatch(text, -1) {
+		names = append(names, found[1])
+	}
+	if len(names) > 0 {
+		p.Conditions = append(p.Conditions, condition{"kind": "city", "op": op, "values": names})
+	}
 }
 
 // brief is a brief while it is being read, word by word.
@@ -238,18 +272,18 @@ func read(text string) *brief {
 		if folded != "" {
 			add(word, folded)
 		}
-		switch last := len(b.words) - 1; {
+		last := len(b.words) - 1
+		switch {
 		case mark == "":
-			continue
 		case mark[0] == ',' && last >= 0 && listed.MatchString(b.words[last]):
 			add(written[len(word):], ",")
-			continue
-		case mark[0] == ',', mark[0] == ':':
-			add("", mark[:1])
 		default:
-			add("", ".")
+			if mark = mark[:1]; mark != "," && mark != ":" {
+				mark = "."
+			}
+			add("", mark)
+			clause++
 		}
-		clause++
 	}
 	return b
 }
@@ -302,27 +336,23 @@ func (b *brief) negations() {
 	}
 }
 
-func (b *brief) cities() (list []condition) {
-	add := func(op, text string) {
-		var names []string // the rule parser corrects their spelling and drops repeats
-		for _, found := range city.FindAllStringSubmatch(text, -1) {
-			names = append(names, found[1])
-		}
-		if len(names) > 0 {
-			list = append(list, condition{"kind": "city", "op": op, "values": names})
-		}
+// oneAudience lists the clauses with the people and the cities, unless they are
+// one audience. "Ankara'ya SMS, İzmir'e mail" asks for two, and in "herkese
+// Ankara'da indirim" the city is only a place.
+func (b *brief) oneAudience(who, where [][2]int) {
+	one := len(who) < 2 && len(where) < 2
+	if one && len(where) == 1 && len(who) == 0 {
+		one = !everyone.MatchString(b.text())
+	} else if one && len(where) == 1 {
+		city, first := where[0], who[0][0] // the same word in "Ankaralılara"
+		one = city[0] <= first && b.clause[city[0]] == b.clause[first] &&
+			link.MatchString(strings.Join(b.words[min(city[1]+1, first):first], " "))
 	}
-	add("not_in", b.take(exclusion))
-	// A rule has one audience. "Ankara'ya SMS, İzmir'e mail" asks for two.
-	who, where := b.spans(people), b.spans(cities)
-	all := slices.Concat(who, where)
-	if len(who) > 1 || len(where) > 1 || len(all) > 1 && b.clause[all[0][0]] != b.clause[all[1][0]] {
-		for _, span := range all {
+	if !one {
+		for _, span := range slices.Concat(who, where) {
 			b.unknown[b.clause[span[0]]] = true
 		}
 	}
-	add("in", b.take(cities))
-	return list
 }
 
 // activity reads what people did in the first window that a rule can hold.

@@ -187,6 +187,35 @@ var ordinary = []understood{
 	{"İzmir hariç herkese mail at", rule(notIn("İzmir")), byEmail, "", nil},
 	{"İstanbul hariç, Ankara hariç herkese mesaj", rule(notIn("İstanbul", "Ankara")), both, "", nil},
 	{"İstanbul, Bursa ve Ankara dışındaki müşterilere mesaj", rule(notIn("İstanbul", "Bursa", "Ankara")), both, "", nil},
+	{"Sepetinde ürün bırakanlara hatırlatma mesajı gönder", rule(abandoned(30)), both, "", nil},
+	{"Sepette ürün unutan müşterilere nazik bir hatırlatma yapalım", rule(abandoned(30)), both, "", nil},
+	{"Son 7 günde alışveriş yapanlara teşekkür mesajı gönder", rule(activity("purchase", true, 7)), both, "", nil},
+	{"Son 30 günde alışveriş yapan müşterilere özel %15 indirim", rule(activity("purchase", true, 30)), both, "%15 indirim", nil},
+	{"Ankara'daki müşterilerimize yeni sezon kampanyasını duyur", rule(in("Ankara")), both, "", nil},
+	{"İzmir'de yaşayan kullanıcılara özel bir indirim kampanyası yapalım", rule(in("İzmir")), both, "", nil},
+	{"Tüm müşterilere yeni ürünlerimizi duyur", nil, both, "", nil},
+	{"Herkese %25 indirim olduğunu SMS ile bildir", nil, bySMS, "%25 indirim", nil},
+	{"Müşterilerimize samimi bir dille %30 indirim fırsatını duyur", nil, both, "%30 indirim", nil},
+	{"Son 30 günde alışveriş yapmayanlara %20 indirim gönder, geri gelsinler", rule(activity("purchase", false, 30)), both, "%20 indirim", nil},
+	{"Sepetine ürün ekleyip almayanlara e-posta gönder, samimi bir tonda olsun", rule(abandoned(30)), byEmail, "", nil},
+	{"Bursa'daki müşterilere kısa ve eğlenceli bir SMS gönder", rule(in("Bursa")), bySMS, "", nil},
+	{"Sepetinde ürün bekleyen müşterilere %10 indirim teklif et", rule(abandoned(30)), both, "%10 indirim", nil},
+	{"Merhaba, İstanbul'daki müşterilerimize %20 indirim içeren resmi bir mesaj hazırlar mısın?", rule(in("İstanbul")), both, "%20 indirim", nil},
+	{"Son 30 günde sipariş vermiş müşterilere %15 indirim tanımla", rule(activity("purchase", true, 30)), both, "%15 indirim", nil},
+	{"Ankara'da oturanlara %10 indirimimizi bildirelim", rule(in("Ankara")), both, "%10 indirim", nil},
+	{"Yeni sezon kampanyasını sepetini terk edenlere duyur", rule(abandoned(30)), both, "", nil},
+	{"Müşterileri %20 indirimle geri kazanalım", nil, both, "%20 indirim", nil},
+	{"İzmir'dekilere yeni ürün teklifi yapalım", rule(in("İzmir")), both, "", nil},
+	{"Tüm müşteriler için özel %20 indirim", nil, both, "%20 indirim", nil},
+	{"Sepetini terk edenlere mesaj yazın", rule(abandoned(30)), both, "", nil},
+	{"Yeni ürünlere özel %20 indirim, herkese duyur", nil, both, "%20 indirim", nil},
+	// The city belongs to the people behind it.
+	{"Gaziantepli müşterilerin hepsine SMS gönder", rule(in("Gaziantep")), bySMS, "", nil},
+	{"İstanbul'daki tüm müşterilere mesaj", rule(in("İstanbul")), both, "", nil},
+	{"Tüm Ankaralılara mesaj", rule(in("Ankara")), both, "", nil},
+	{"Ankara'da yaşayan herkese mesaj", rule(in("Ankara")), both, "", nil},
+	{"Ankara'da son 30 günde sepetine ürün ekleyen müşterilere mesaj", rule(in("Ankara"), activity("cart_add", true, 30)), both, "", nil},
+	{"İzmir'e, Ankara hariç, gönder", rule(notIn("Ankara"), in("İzmir")), both, "", nil},
 	{"Müşterilere (İzmir hariç) mesaj", rule(notIn("İzmir")), both, "", nil},
 	{"İzmir veya Ankara'daki herkese mesaj", rule(in("İzmir", "Ankara")), both, "", nil},
 	{"İstanbul hariç, Ankara'daki müşterilere mesaj", rule(notIn("İstanbul"), in("Ankara")), both, "", nil},
@@ -211,7 +240,11 @@ func TestMockShowsAnyUnknownWord(t *testing.T) {
 			for _, madeUp := range []string{"zorpik", "Zorpiklere", "zorpayan", "zorpmayan", "zorp'taki", "%17", "zorpma,", "(zorp)"} {
 				brief := strings.Join(slices.Insert(slices.Clone(words), i, madeUp), " ")
 				p := propose(t, brief)
-				if !p.IsCampaign || !strings.Contains(strings.Join(p.Unsupported, " "), strings.Trim(madeUp, "(),")) {
+				shown := strings.Join(p.Unsupported, " ")
+				if madeUp == "%17" { // it can become the discount
+					shown += write(t, llm.MessagesRequest{Brief: brief, Channels: bySMS}).SMSBody
+				}
+				if !p.IsCampaign || !strings.Contains(shown, strings.Trim(madeUp, "(),")) {
 					t.Fatalf("%s: unsupported %q", brief, p.Unsupported)
 				}
 			}
@@ -249,6 +282,18 @@ func TestMockUnknownWords(t *testing.T) {
 			[]string{"Son 7 günde satın almayan ve daha önce satın alan müşterilere mesaj"}},
 		{"Ankara'dakilere kampanyayı duyurma", rule(in("Ankara")), both, "", []string{"Ankara'dakilere kampanyayı duyurma"}},
 		{"Son 30 günde Ankara'daki müşterilere mesaj", rule(in("Ankara")), both, "", []string{"Son 30 günde Ankara'daki müşterilere mesaj"}},
+		// Words that are only harmless in some places.
+		{"Yeni müşterilere mesaj", nil, both, "", []string{"Yeni müşterilere mesaj"}},
+		{"Özel müşterilere mesaj", nil, both, "", []string{"Özel müşterilere mesaj"}},
+		{"Bu kampanya özel müşterilere", nil, both, "", []string{"Bu kampanya özel müşterilere"}},
+		{"Satın alan özel müşterilere mesaj", rule(activity("purchase", true, 30)), both, "", []string{"Satın alan özel müşterilere mesaj"}},
+		{"Yeni ürün satın alanlara mesaj", rule(activity("purchase", true, 30)), both, "", []string{"Yeni ürün satın alanlara mesaj"}},
+		{"Son 30 günde yeni sezon satın alanlara mesaj", rule(activity("purchase", true, 30)), both, "",
+			[]string{"Son 30 günde yeni sezon satın alanlara mesaj"}},
+		{"Müşteriler için özel mesaj gönder", nil, both, "", []string{"Müşteriler için özel mesaj gönder"}},
+		{"Müşterilere mesajı hatırlatma", nil, both, "", []string{"Müşterilere mesajı hatırlatma"}},
+		{"Müşterilere hatırlatma yapma", nil, both, "", []string{"Müşterilere hatırlatma yapma"}},
+		{"Müşterileri geri gönder", nil, both, "", []string{"Müşterileri geri gönder"}},
 		{"Müşterilere WhatsApp mesajı gönder", nil, both, "", []string{"Müşterilere WhatsApp mesajı gönder"}},
 		{"Herkese bildirim gönder", nil, both, "", []string{"Herkese bildirim gönder"}},
 		{"Müşterilere SMS'siz mesaj gönder", nil, both, "", []string{"Müşterilere SMS'siz mesaj gönder"}},
@@ -268,6 +313,17 @@ func TestMockTwoAudiences(t *testing.T) {
 		{"Ankara'daki veya sepetini terk eden müşterilere mesaj", rule(in("Ankara"), abandoned(30)), both, "",
 			[]string{"Ankara'daki veya sepetini terk eden müşterilere mesaj"}},
 		{"Ankara için %20 indirim, herkese gönder", rule(in("Ankara")), both, "", []string{"Ankara için %20 indirim", "herkese gönder"}},
+		// The city is the place of the campaign here, or it isn't clear.
+		{"İstanbul'da kampanya var herkese duyur", rule(in("İstanbul")), both, "", []string{"İstanbul'da kampanya var herkese duyur"}},
+		{"Herkese İstanbul'da indirim var duyur", rule(in("İstanbul")), both, "", []string{"Herkese İstanbul'da indirim var duyur"}},
+		{"Müşterilere İstanbul'da indirim var duyur", rule(in("İstanbul")), both, "", []string{"Müşterilere İstanbul'da indirim var duyur"}},
+		{"İzmir kampanyası herkese", rule(in("İzmir")), both, "", []string{"İzmir kampanyası herkese"}},
+		{"İzmir'deki ürünleri herkese duyur", rule(in("İzmir")), both, "", []string{"İzmir'deki ürünleri herkese duyur"}},
+		{"Herkese Ankara'ya kampanya", rule(in("Ankara")), both, "", []string{"Herkese Ankara'ya kampanya"}},
+		{"Hepsine İzmir kampanyasını duyur", rule(in("İzmir")), both, "", []string{"Hepsine İzmir kampanyasını duyur"}},
+		{"Bütün kampanyaları İzmir'e duyur", rule(in("İzmir")), both, "", []string{"Bütün kampanyaları İzmir'e duyur"}},
+		{"İzmir'deki, Ankara hariç, müşterilere mesaj", rule(notIn("Ankara"), in("İzmir")), both, "",
+			[]string{"İzmir'deki, Ankara hariç", "müşterilere mesaj"}},
 		{"Ankara'yı at, herkese gönder", nil, both, "", []string{"Ankara'yı at"}},
 		{"İzmir'i at hepsine gönder", nil, both, "", []string{"İzmir'i at hepsine gönder"}},
 	})
@@ -312,6 +368,20 @@ func TestMockPeriods(t *testing.T) {
 		{"Son 60 gündür uygulamaya girmeyen ve sipariş vermeyen müşterilere mesaj", nil, both, "",
 			[]string{"Son 60 gündür uygulamaya girmeyen ve sipariş vermeyen müşterilere mesaj"}},
 		{"Son 7 gün hariç alışveriş yapanlara", nil, both, "", []string{"Son 7 gün hariç alışveriş yapanlara"}},
+		{"Yazın alışveriş yapanlara mesaj", nil, both, "", []string{"Yazın alışveriş yapanlara mesaj"}},
+		{"Yeni sezon alışveriş yapanlara mesaj", nil, both, "", []string{"Yeni sezon alışveriş yapanlara mesaj"}},
+		{"2025'te alışveriş yapmayan müşterilere mesaj", nil, both, "", []string{"2025'te alışveriş yapmayan müşterilere mesaj"}},
+		{"Pazartesiden itibaren alışveriş yapmayanlara mesaj", nil, both, "", []string{"Pazartesiden itibaren alışveriş yapmayanlara mesaj"}},
+		{"Cuma alışveriş yapanlara mesaj", nil, both, "", []string{"Cuma alışveriş yapanlara mesaj"}},
+		{"Kış boyunca sipariş vermeyenlere mesaj", nil, both, "", []string{"Kış boyunca sipariş vermeyenlere mesaj"}},
+		{"Festival boyunca sipariş verenlere mesaj", nil, both, "", []string{"Festival boyunca sipariş verenlere mesaj"}},
+		{"Açılıştan itibaren sipariş verenlere mesaj", nil, both, "", []string{"Açılıştan itibaren sipariş verenlere mesaj"}},
+		{"Açılıştan bu yana sipariş verenlere mesaj", nil, both, "", []string{"Açılıştan bu yana sipariş verenlere mesaj"}},
+		{"Kışın sipariş verenlere mesaj", nil, both, "", []string{"Kışın sipariş verenlere mesaj"}},
+		{"Bu yaz sipariş verenlere mesaj", nil, both, "", []string{"Bu yaz sipariş verenlere mesaj"}},
+		{"Bayramdan bu yana sipariş vermeyenlere mesaj", nil, both, "", []string{"Bayramdan bu yana sipariş vermeyenlere mesaj"}},
+		{"Yeni sezonda alışveriş yapanlara mesaj", nil, both, "", []string{"Yeni sezonda alışveriş yapanlara mesaj"}},
+		{"Bu sezon alışveriş yapanlara mesaj", nil, both, "", []string{"Bu sezon alışveriş yapanlara mesaj"}},
 		// Two periods: the first one counts, the other one is shown.
 		{"Son 30 günde alışveriş yapan müşterilere duyur: 3 gün geçerli", rule(activity("purchase", true, 30)), both, "", []string{"3 gün geçerli"}},
 	})
@@ -322,6 +392,8 @@ func TestMockUnsureDiscounts(t *testing.T) {
 	checkBriefs(t, []understood{
 		{"Müşterilere duyur, %25 indirim bitti", nil, both, "", []string{"%25 indirim bitti"}},
 		{"Müşterilere duyur, %20 indirim iptal oldu", nil, both, "", []string{"%20 indirim iptal oldu"}},
+		{"Herkese %25 indirim, iptal", nil, both, "", []string{"Herkese %25 indirim", "iptal"}},
+		{"Kampanya iptal. Herkese %25 indirim gönder", nil, both, "", []string{"Kampanya iptal", "Herkese %25 indirim gönder"}},
 		{"Müşterilere %20 indirim yapamayız", nil, both, "", []string{"Müşterilere %20 indirim yapamayız"}},
 		{"İkinci ürüne %50 indirim", nil, both, "", []string{"İkinci ürüne %50 indirim"}},
 		{"Kredi kartına %15 indirim", nil, both, "", []string{"Kredi kartına %15 indirim"}},
