@@ -49,7 +49,7 @@ const (
 	ending = `(?:l[ae]r)?(?:[iu]?m(?:[iu]z)?|[iu]?n[iu]z|s?[iu])?(?:n?[iu]n|[ny]?[iu]|[ny]?[ae]|n?[dt][ae](?:n|ki)?|y?l[ae])?`
 	// request is what can follow a verb that asks for something, never "-me".
 	request = `(?:y?[iu]n(?:[iu]z)?|y?[ae]l[iu]m|[iu]?yor(?:uz|um)|[iu]?l?s[iu]n(?:l[ae]r)?|m[ae]k)?`
-	asks    = `(?:gonder|yolla|ilet|duyur|bildir|hatirlat|hazirla|tanimla|yap|ver|ed)`
+	asks    = `(?:gonder|yolla|ilet|duyur|bildir|hatirlat|hazirla|tanimla|tanit|yap|ver|ed)`
 	last    = `(?:$| (?:[.,:]|ve ))` // the verb ends a Turkish clause
 	tone    = `(?:samimi|sicak|kisa|nazik|eglenceli|resmi)`
 	text    = `(?:mesaj|sms|(?:e-?)?posta|(?:e-?)?mail|hatirlatma|duyuru)`
@@ -59,10 +59,16 @@ const (
 	buy     = `\b(?:satin al|satin alma yap|alisveris yap|siparis ver)`
 	basket  = `\bsepet` + ending + `(?: [^ |.]+){0,7}` // with other words behind it
 	until   = `('[a-z]{1,3} (?:varan|kadar))?`
+
+	// For what somebody bought: "bu ürünü", "kampanyadan", and words that can follow.
+	offered = `(?:urun|koleksiyon|kampanya|firsat|indirim|teklif)`
+	which   = `\b(?:bu|tum|butun|` + offered + `[a-z]*) (?:bir )?urun[a-z]* `
+	from    = `\b` + offered + `[a-z]*[dt][ae]n? `
+	between = `(?:(?:bir|urun|de|da|hem|sadece|yalnizca|hic|son|\d+|gun[a-z]*|icinde|sepet[a-z]*) )*`
 )
 
 var (
-	campaign = regexp.MustCompile(`indirim|kampanya|firsat|teklif|gonder|mesaj|\bsms\b|posta\b|mail|musteri|kullanici|` +
+	campaign = regexp.MustCompile(`indirim|kampanya|koleksiyon|firsat|teklif|gonder|mesaj|\bsms\b|posta\b|mail|musteri|kullanici|` +
 		`herkes|hepsi|hatirlat|duyur|sepet|satin al|alisveris|siparis`)
 
 	cityNames = `\b(` + segment.Fold(strings.Join(segment.Cities, "|")) + `)`
@@ -91,11 +97,18 @@ var (
 	phraseWord = regexp.MustCompile(`^(?:sepet` + ending + `|terk|satin|alma|alisveris|siparis|` +
 		`(?:ekle|koy|at|ol|ed|birak|unut|kal|bekle|al|yap|ver)(?:` + did + `|` + didNot + `|y?[iu]p(?: |$)))`)
 
+	// A rule can't say what was bought, or in which campaign, so only a bare "ürün"
+	// is harmless there. A match with the group is no limit: "sepetindeki ürünleri"
+	// are whatever is in the cart.
+	product = regexp.MustCompile(`\bsepet[a-z]* (?:bir )?` + which + `|` + which + between + `sepet[a-z]*[ae] |` +
+		`(\bsepet[a-z]*ki )?(?:` + from + `|\b(?:urun[a-z]+|koleksiyon[a-z]*) )` + between + `(?:satin al|siparis ver|ekle|koy|at)|` +
+		from + between + `alisveris yap|\b` + offered + `(?:si)? (?:musteri|kullanici)l[ae]rin[ae]`)
+
 	// The mock's own 30 days are only right if nothing like this is in the brief.
 	period = regexp.MustCompile(`\b(?:(?:gun|hafta|ay|yil|sene|saat)(?:[dt][ae]n?|d[iu]r|l[iu]k|l[ae]r[a-z]*|[iu]n|ki)?|` +
-		`son|dun|bugun|hic|henuz|beri|yana|boyunca|itibaren|(?:19|20)\d\d[^ ]*|(?:bu|her) (?:yaz|sezon)|yazdan|yazin [^.,:]+|` +
+		`son|dun|henuz|beri|yana|boyunca|itibaren|(?:19|20)\d\d[^ ]*|(?:bu|her) (?:yaz|sezon)|yazdan|yazin [^.,:]+|` +
 		`sezon(?:(?:d[ae]|luk)[a-z]*| (?:alisveris|satin|siparis))|kis(?:in|tan)?|pazar(?:dan)?|` +
-		`(?:gecen|gectig|once|eski|sure|zaman|donem|mevsim|bayram|ramazan|ilkbahar|sonbahar|bahar|pazartesi|sali|carsamba|persembe|cuma)[a-z]*|` +
+		`(?:gecen|gectig|once|eski|sure|zaman|donem|mevsim|bayram|ramazan|ilkbahar|sonbahar|bahar|pazartesi|sali|carsamba|persembe|cuma|bugun|simdi|hic)[a-z]*|` +
 		`(?:ocak|subat|mart|nisan|mayis|haziran|temmuz|agustos|eylul|ekim|kasim|aralik)(?:'?[dt][ae]n?)?)(?: |$)`)
 
 	// Words that turn around what stands before them, and negated verbs.
@@ -116,7 +129,7 @@ var (
 	// product, a kind of person, a time or a place, not even without Turkish letters.
 	harmless = regexp.MustCompile(`^(?:[|.,:]|ve|ile|de|da|hem|icin|bir|bu|olarak|sadece|yalnizca|hic|tum|butun|herkes[ei]?|hepsi(?:n[ei])?|` +
 		`merhaba|selam|lutfen|haber|var|basladi|oldugunu|iceren|istiyoru[mz]|m[iu]s[iu]n(?:[iu]z)?|(?:ol|git|gel)s[iu]n(?:l[ae]r)?|` +
-		`(?:musteri|kullanici|urun|mesaj|kampanya|duyuru|indirim|firsat|teklif|tesekkur)` + ending + `|` +
+		`(?:musteri|kullanici|urun|koleksiyon|mesaj|kampanya|duyuru|indirim|firsat|teklif|tesekkur)` + ending + `|` +
 		`kisil[ae]r(?:[ae]|[iu]n?)?|` + asks + request + `|yaz(?:[ae]l[iu]m|[iu]yor(?:uz|um)|[iu]?l?s[iu]n))$`)
 	// Words that are harmless only in these places, each in a group. "Yeni müşteriler"
 	// are not everyone, "hatırlatma" can mean "don't remind", "et" is also meat, "yaz"
@@ -125,11 +138,11 @@ var (
 	inPlace = []*regexp.Regexp{
 		regexp.MustCompile(`\b(` + tone + `(?:(?: ve| ,)? ` + tone + `)*)(?:$| (?:[.,:]|olsun|(?:bir )?` + text + `|bir (?:kampanya|indirim)|` +
 			`(?:bir )?((?:dil|ton)` + ending + `)(?: (yaz(?:[iu]n(?:[iu]z)?)?)` + last + `| |$)))`),
-		regexp.MustCompile(`\b(hatirlatma(?:si(?:n[iu])?)?) (?:mesaj|yap|gonder|(at` + request + `)` + last + `)|\bteklif (et)(?: |$)|\b(geri (?:gel|kazan)` + request + `)(?: |$)|` +
-			`\b(` + asks + `[aeiu]?r) m[iu]s[iu]n`),
+		regexp.MustCompile(`\b(hatirlatma(?:si(?:n[iu])?)?) (?:mesaj|yap|gonder|(at` + request + `)` + last + `)|\b(?:teklif|tesekkur) (et)(?: |$)|\b(geri (?:gel|kazan)` + request + `)(?: |$)|` +
+			`\b(` + asks + `[aeiu]?r) m[iu]s[iu]n|\b(hos ?geldin(?:iz)?) ` + text + `|\b(yilbasi) (?:kampanya|indirim|firsat|mesaj)`),
 		regexp.MustCompile(text + `'?` + ending + ` (at` + request + `|yaz(?:[iu]n(?:[iu]z)?)?)` + last),
-		regexp.MustCompile(`\b(yeni) (?:bir )?(?:kampanya|urun` + ending + `(?: [^|]|$))|` +
-			`\b(yeni sezon(?:[iu]m[iu]z)?)(?:[iu](?: |$)| (?:kampanya|urun|indirim|firsat|basladi))`),
+		regexp.MustCompile(`\b(yeni) (?:bir )?(?:kampanya|(?:urun|koleksiyon)` + ending + `(?: [^|]|$))|` +
+			`\b(yeni sezon(?:[iu]m[iu]z)?)(?:[iu](?: |$)| (?:kampanya|urun|koleksiyon|indirim|firsat|basladi))`),
 		regexp.MustCompile(`\b(ozel) (?:bir |(?:%|yuzde )\d+ )?(?:indirim|kampanya|teklif|firsat)|` +
 			`(?:[ae]|\|) (ozel)(?:$| (?:[.,:%]|yuzde|bir |mesaj|duyuru|sms|e-?posta|mail))`),
 	}
@@ -205,6 +218,7 @@ func understand(text string) proposal {
 	}
 	// Before anything is taken out: a period counts wherever it stands.
 	namesPeriod := period.MatchString(b.text())
+	b.products()
 	b.negations()
 	p.addCities("not_in", b.take(exclusion))
 	who, where := b.spans(people), b.spans(cities)
@@ -221,7 +235,8 @@ func understand(text string) proposal {
 	})
 
 	found, at := discount.FindStringSubmatch(b.text()), b.spans(discount)
-	sure := len(at) > 0
+	// What is quoted or pasted isn't the marketer's own offer.
+	sure := len(at) > 0 && !slices.Contains(b.quoted[at[0][0]:at[0][1]+1], true)
 	for i, word := range b.words {
 		if !harmless.MatchString(word) && !(sure && i >= at[0][0] && i <= at[0][1]) {
 			b.unknown[b.clause[i]] = true
@@ -254,20 +269,30 @@ type brief struct {
 	written []string
 	words   []string // folded, or "|" once a word has been used
 	clause  []int    // the number of the clause that a word is in
+	quoted  []bool   // whether a word is in quotation marks
 	unknown map[int]bool
 }
 
-var brokenEmail = regexp.MustCompile(`(?i)\b(e) *- *(posta|mail)`)
+var (
+	brokenEmail = regexp.MustCompile(`(?i)\b(e) *- *(posta|mail)`)
+	// Without a closing mark it goes to the end. An apostrophe inside a word is no mark.
+	quotation = regexp.MustCompile(`"[^"]*"?|[“„«][^”“»]*[”“»]?|(?:^|[\s:])['‘](?:[^'’]|['’]\pL)*(?:['’]|$)`)
+)
 
 func read(text string) *brief {
 	b := &brief{unknown: map[int]bool{}}
-	clause := 0
+	clause, quoted := 0, false
 	add := func(written, folded string) {
 		b.written, b.words, b.clause = append(b.written, written), append(b.words, folded), append(b.clause, clause)
+		b.quoted = append(b.quoted, quoted)
 	}
 	text = brokenEmail.ReplaceAllString(text, "$1-$2")
 	text = strings.NewReplacer("(", " , ", ")", " , ", " - ", " , ", "–", " , ", "\n", " . ", "|", " ").Replace(text)
-	for _, written := range strings.Fields(text) {
+	for _, written := range strings.Fields(quotation.ReplaceAllString(text, " | $0 | ")) {
+		if written == "|" {
+			quoted = !quoted
+			continue
+		}
 		written = strings.Trim(written, "[]\"“”'‘’")
 		word := strings.TrimRight(written, ".,:;!?…\"”'’")
 		mark, folded := written[len(word):], strings.ReplaceAll(segment.Fold(word), "’", "'")
@@ -352,6 +377,16 @@ func (b *brief) negations() {
 		b.unknown[b.clause[i]] = true
 		for j := i; j >= 0 && b.clause[j] == b.clause[i]; j-- {
 			b.words[j] = "|"
+		}
+	}
+}
+
+// products lists the clauses that say which product somebody bought.
+func (b *brief) products() {
+	text := b.text()
+	for _, at := range product.FindAllStringSubmatchIndex(text, -1) {
+		if at[2] < 0 {
+			b.unknown[b.clause[strings.Count(text[:at[0]], " ")]] = true
 		}
 	}
 }

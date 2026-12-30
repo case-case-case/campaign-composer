@@ -217,6 +217,24 @@ var ordinary = []understood{
 	{"Tüm müşteriler için özel %20 indirim", nil, both, "%20 indirim", nil},
 	{"Sepetini terk edenlere mesaj yazın", rule(abandoned(30)), both, "", nil},
 	{"Yeni ürünlere özel %20 indirim, herkese duyur", nil, both, "%20 indirim", nil},
+	{"Son 30 günde alışveriş yapan müşterilerimize teşekkür et", rule(activity("purchase", true, 30)), both, "", nil},
+	{"Tüm müşterilere hoş geldin mesajı gönder", nil, both, "", nil},
+	{"Müşterilerimize hoş geldiniz maili atalım", nil, byEmail, "", nil},
+	{"Yılbaşı kampanyasını herkese duyur", nil, both, "", nil},
+	{"Ankara'daki müşterilere yılbaşı kampanyası: %20 indirim", rule(in("Ankara")), both, "%20 indirim", nil},
+	{"Yeni koleksiyon duyurusu", nil, both, "", nil},
+	{"Yeni koleksiyonumuzu müşterilerimize tanıtalım", nil, both, "", nil},
+	{"Koleksiyonu İzmir'deki müşterilere tanıt", rule(in("İzmir")), both, "", nil},
+	{"Yeni sezon koleksiyonunu tanıtın", nil, both, "", nil},
+	{"Müşterilere kampanyamızı tanıtır mısın?", nil, both, "", nil},
+	{"Yılbaşı kampanyasını sepetini terk edenlere duyur", rule(abandoned(30)), both, "", nil},
+	{`"Yeni koleksiyon" duyurusunu müşterilere gönder, %20 indirim`, nil, both, "%20 indirim", nil},
+	// None of these limits what was bought.
+	{"Ürün satın alanlara mesaj", rule(activity("purchase", true, 30)), both, "", nil},
+	{"Son 60 günde bir ürün satın alan müşterilere mesaj", rule(activity("purchase", true, 60)), both, "", nil},
+	{"Kampanyayı alışveriş yapanlara duyur", rule(activity("purchase", true, 30)), both, "", nil},
+	{"Sepetindeki ürünleri satın almayanlara mesaj", rule(abandoned(30)), both, "", nil},
+	{"Sepetinde ürünleri kalan müşterilere mesaj", rule(abandoned(30)), both, "", nil},
 	// The city belongs to the people behind it.
 	{"Gaziantepli müşterilerin hepsine SMS gönder", rule(in("Gaziantep")), bySMS, "", nil},
 	{"İstanbul'daki tüm müşterilere mesaj", rule(in("İstanbul")), both, "", nil},
@@ -306,7 +324,43 @@ func TestMockUnknownWords(t *testing.T) {
 		{"Herkese bildirim gönder", nil, both, "", []string{"Herkese bildirim gönder"}},
 		{"Müşterilere SMS'siz mesaj gönder", nil, both, "", []string{"Müşterilere SMS'siz mesaj gönder"}},
 		{"Müşterilere mesaj gönder: https://example.com/izmir", nil, both, "", []string{"https://example.com/izmir"}},
+		{"Müşterilere indirim kodu gönder", nil, both, "", []string{"Müşterilere indirim kodu gönder"}},
+		{"Hoş geldin müşterilerimize mesaj", nil, both, "", []string{"Hoş geldin müşterilerimize mesaj"}},
+		{"Yılbaşı müşterilerine mesaj", nil, both, "", []string{"Yılbaşı müşterilerine mesaj"}},
+		{"Koleksiyon müşterilerine mesaj", nil, both, "", []string{"Koleksiyon müşterilerine mesaj"}},
+		{"Yılbaşı kampanyası müşterilerine mesaj", nil, both, "", []string{"Yılbaşı kampanyası müşterilerine mesaj"}},
+		{"Müşterilere kampanyayı tanıtma", nil, both, "", []string{"Müşterilere kampanyayı tanıtma"}},
+		{"Ürünlerimizi tanıtan müşterilere mesaj", nil, both, "", []string{"Ürünlerimizi tanıtan müşterilere mesaj"}},
 	})
+}
+
+// A rule can't say what somebody bought, and these words are harmless elsewhere.
+func TestMockProductLimits(t *testing.T) {
+	bought, added := rule(activity("purchase", true, 30)), rule(activity("cart_add", true, 30))
+	for brief, want := range map[string][]segment.Condition{
+		"Bu ürünü satın alanlara mesaj":                          bought,
+		"Ürünü satın alanlara mesaj":                             bought,
+		"Kampanya ürünlerini satın alanlara mesaj":               bought,
+		"Fırsat ürünü satın alanlara mesaj":                      bought,
+		"Son 30 günde tüm ürünleri satın alan müşterilere mesaj": bought,
+		"Bu üründen sipariş verenlere mesaj":                     bought,
+		"Kampanya ürünlerinden alışveriş yapanlara mesaj":        bought,
+		"Kampanyadan ürün satın alanlara mesaj":                  bought,
+		"Yılbaşı kampanyasında alışveriş yapanlara mesaj":        bought,
+		"Yeni koleksiyonu satın alanlara mesaj":                  bought,
+		"Koleksiyon satın alanlara mesaj":                        bought,
+		"Koleksiyondan bir ürün satın alanlara mesaj":            bought,
+		"Bu ürünü son 30 günde satın almayanlara mesaj":          rule(activity("purchase", false, 30)),
+		"Sepetine bu ürünü ekleyenlere mesaj":                    added,
+		"Kampanya ürünlerini sepetine ekleyenlere mesaj":         added,
+		"Sepetine bir fırsat ürünü ekleyenlere mesaj":            added,
+		"Bu ürünü sepetinde unutanlara mesaj":                    rule(abandoned(30)),
+		"Sepetinde kampanya ürünü kalanlara mesaj":               rule(abandoned(30)),
+		"Sepetindeki bu ürünü satın almayanlara mesaj":           rule(abandoned(30)),
+		"İzmir'deki ürünleri satın alanlara mesaj":               rule(in("İzmir"), activity("purchase", true, 30)),
+	} {
+		checkBriefs(t, []understood{{brief, want, both, "", []string{brief}}})
+	}
 }
 
 // Many short words are also a product, a kind of person or a time, and some only
@@ -400,6 +454,9 @@ func TestMockPeriods(t *testing.T) {
 		{"Bir yıldır alışveriş yapmayan müşterilere mesaj", nil, both, "", []string{"Bir yıldır alışveriş yapmayan müşterilere mesaj"}},
 		{"Uzun süredir alışveriş yapmayan müşterilere mesaj", nil, both, "", []string{"Uzun süredir alışveriş yapmayan müşterilere mesaj"}},
 		{"Hiç satın almamış müşterilere mesaj", nil, both, "", []string{"Hiç satın almamış müşterilere mesaj"}},
+		{"Hiçbir alışveriş yapmayanlara mesaj", nil, both, "", []string{"Hiçbir alışveriş yapmayanlara mesaj"}},
+		{"Bugüne kadar alışveriş yapan müşterilere mesaj", nil, both, "", []string{"Bugüne kadar alışveriş yapan müşterilere mesaj"}},
+		{"Şimdiye kadar sipariş vermeyenlere mesaj", nil, both, "", []string{"Şimdiye kadar sipariş vermeyenlere mesaj"}},
 		{"Henüz sipariş vermeyenlere mesaj", nil, both, "", []string{"Henüz sipariş vermeyenlere mesaj"}},
 		{"Geçen ay alışveriş yapan müşterilere mesaj", nil, both, "", []string{"Geçen ay alışveriş yapan müşterilere mesaj"}},
 		{"Dün sepetine ürün ekleyen müşterilere mesaj", nil, both, "", []string{"Dün sepetine ürün ekleyen müşterilere mesaj"}},
@@ -461,6 +518,15 @@ func TestMockUnsureDiscounts(t *testing.T) {
 		{"Müşterilere %20 indirimi duyur, indirimsiz ürünleri yazma", nil, both, "",
 			[]string{"Müşterilere %20 indirimi duyur", "indirimsiz ürünleri yazma"}},
 		{"Müşterilere %101 indirim duyur", nil, both, "", []string{"Müşterilere %101 indirim duyur"}},
+		// What is quoted or pasted isn't the marketer's own offer.
+		{`Mesaj gönder: "%50 indirim"`, nil, both, "", []string{"%50 indirim"}},
+		{`Mesaj gönder: "Tüm ürünlerde %50 indirim`, nil, both, "", []string{"Tüm ürünlerde %50 indirim"}},
+		{`Müşterilere “%50 indirim” mesajı gönder`, nil, both, "", []string{"Müşterilere %50 indirim mesajı gönder"}},
+		{`Mesaj gönder: ‘%50'ye varan indirim’`, nil, both, "", []string{"%50'ye varan indirim"}},
+		{`Mesaj gönder: '%50 indirim'`, nil, both, "", []string{"%50 indirim"}},
+		{`Mesaj gönder: "Merhaba. İndirim: yüzde 50"`, nil, both, "", []string{"yüzde 50"}},
+		{`İndirim: "%50", müşterilere duyur`, nil, both, "", []string{"%50"}},
+		{`Müşterilere %20 indirim gönder: "%50 indirim"`, nil, both, "", []string{"Müşterilere %20 indirim gönder", "%50 indirim"}},
 		{"Müşterilere %30-50 indirim duyur", nil, both, "", []string{"Müşterilere %30-50 indirim duyur"}},
 		{"Müşterilere %12,5 indirim duyur", nil, both, "", []string{"Müşterilere %12,5 indirim duyur"}},
 	})
