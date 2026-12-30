@@ -239,7 +239,8 @@ textarea {
   text-decoration-thickness: 2px;
 }
 
-.link:disabled {
+.link:disabled,
+.link[aria-disabled='true'] {
   color: var(--ink-soft);
   text-decoration: none;
   cursor: default;

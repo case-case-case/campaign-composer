@@ -5,25 +5,32 @@ import { channelNames, reasonWords } from '../trackingWords'
 
 /** The last problem of each message that isn't accepted, grouped. */
 defineProps<{ errors: RecentError[]; completed: boolean }>()
+
+const most = 10 // groups that the server sends
 </script>
 
 <template>
-  <section class="stack" aria-labelledby="problems-title" data-testid="problems">
-    <h2 id="problems-title">Son sorunlar</h2>
-    <p v-if="errors.length === 0" class="quiet">Sorunlu mesaj yok.</p>
-    <template v-else>
-      <ul>
+  <section class="row" aria-labelledby="problems-title" data-testid="problems">
+    <div class="row__write stack">
+      <h2 id="problems-title">Son sorunlar</h2>
+      <p v-if="errors.length === 0" class="quiet">Sorunlu mesaj yok.</p>
+      <ul v-else>
         <li v-for="{ channel, reason, count } in errors" :key="`${channel} ${reason}`">
           <span class="words">{{ reasonWords(reason) }}</span>
           <strong class="count">{{ formatNumber(count) }} {{ channelNames[channel] }}</strong>
           <small v-if="reasonWords(reason) !== reason">{{ reason }}</small>
         </li>
       </ul>
-      <p class="quiet">
-        Yalnızca kabul edilmemiş mesajlar sayılır.
-        <template v-if="!completed">Yeniden denenip kabul edilenler buradan çıkar.</template>
-      </p>
-    </template>
+    </div>
+    <div class="row__result stack">
+      <template v-if="errors.length > 0">
+        <p class="quiet">
+          Yalnızca kabul edilmemiş mesajlar sayılır.
+          <template v-if="!completed">Yeniden denenip kabul edilenler buradan çıkar.</template>
+        </p>
+        <p v-if="errors.length >= most" class="quiet">Burada en fazla {{ most }} satır vardır: en çok görülen sorunlar.</p>
+      </template>
+    </div>
   </section>
 </template>
 

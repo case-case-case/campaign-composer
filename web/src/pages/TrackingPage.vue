@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, useTemplateRef, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, useTemplateRef, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import ApprovedCampaign from '../components/ApprovedCampaign.vue'
 import ChannelProgress from '../components/ChannelProgress.vue'
@@ -10,7 +10,8 @@ import StateTable from '../components/StateTable.vue'
 import { useProgress } from '../composables/useProgress'
 import { useTracking } from '../composables/useTracking'
 import { formatNumber, formatTime } from '../format'
-import { channelNames, channelOrder, formatClock, summary } from '../trackingWords'
+import { keepFocus } from '../keepFocus'
+import { channelNames, channelOrder, formatClock, summary, totalOf } from '../trackingWords'
 
 const props = defineProps<{ id: string }>()
 const router = useRouter()
@@ -24,14 +25,9 @@ watch(connection, (now) => {
   if (now === 'draft') void router.replace(`/campaigns/${props.id}`)
 })
 
-// Some buttons are only there without a connection, or only while sending. The
-// one that had the focus may be gone now.
+// Some buttons are only there without a connection, or only while sending.
 const main = useTemplateRef('main')
-watch(connection, async () => {
-  const inside = main.value?.contains(document.activeElement)
-  await nextTick()
-  if (inside && document.activeElement === document.body) main.value?.focus({ preventScroll: true })
-})
+keepFocus(main, [connection], () => main.value)
 
 const channels = computed(() => channelOrder.filter((channel) => campaign.value?.channels.includes(channel)))
 const live = computed(() => connection.value === 'live')
@@ -44,6 +40,11 @@ const title = computed(() => {
 })
 
 const created = computed(() => channels.value.map((channel) => `${formatNumber(review.value!.counts[channel])} ${channelNames[channel]}`))
+
+/** Both are the same messages, so they can only differ if something is wrong. */
+const addsUp = computed(() =>
+  channels.value.every((channel) => !totals.value || totalOf(totals.value.channels[channel]) === review.value?.counts[channel]),
+)
 </script>
 
 <template>
@@ -64,6 +65,9 @@ const created = computed(() => channels.value.map((channel) => `${formatNumber(r
         <div class="row__write stack">
           <h1 data-testid="status">{{ title }}</h1>
           <p v-if="totals" class="summary">{{ summary(totals) }}</p>
+          <p v-if="totals && !addsUp" class="quiet">
+            Toplam, oluşturulan mesaj sayısıyla aynı değil{{ totals.completed ? '.' : '; sayılar denetleniyor.' }}
+          </p>
           <div v-if="connection === 'reconnecting'" class="note">
             <p>
               <strong>Yeniden bağlanıyor.</strong> {{ problem }}
@@ -96,14 +100,18 @@ const created = computed(() => channels.value.map((channel) => `${formatNumber(r
           :totals="totals.channels[channel]"
           :pause="pauses[channel]"
           :live="live"
+          :completed="totals.completed"
         />
         <div class="row">
           <div class="row__write"><StateTable :totals="totals" :channels="channels" :at="at" :live="live" /></div>
-          <div class="row__result"><RecentErrors :errors="totals.errors" :completed="totals.completed" /></div>
+          <div class="row__result" />
         </div>
       </template>
 
-      <RecipientTable :id="id" class="recipients" :channels="channels" :totals="totals" />
+      <RecipientTable :id="id" :channels="channels" :totals="totals" />
+      <!-- Last, because the list grows and shrinks all the time while sending. -->
+      <RecentErrors v-if="totals" class="row--last" :errors="totals.errors" :completed="totals.completed" />
+      <div v-else class="row row--last" aria-hidden="true"><div class="row__result" /></div>
     </template>
 
     <!-- Always there, because a new element isn't read out reliably. -->
@@ -116,11 +124,5 @@ const created = computed(() => channels.value.map((channel) => `${formatNumber(r
 .created {
   font-size: var(--large);
   line-height: 1.35;
-}
-
-.recipients {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
 }
 </style>

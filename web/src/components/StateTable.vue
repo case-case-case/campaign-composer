@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, reactive } from 'vue'
+import { computed, reactive, useTemplateRef } from 'vue'
 import type { Channel, MessageState, Totals } from '../api'
 import { formatNumber } from '../format'
-import { formatClock, stateMeanings, stateNames, stateOrder, sumOf } from '../trackingWords'
+import { keepFocus } from '../keepFocus'
+import { formatClock, stateMeanings, stateNames, stateOrder, sumOf, totalOf } from '../trackingWords'
 import StateMark from './StateMark.vue'
 
 /** Every message of the campaign, counted once. The bars show the same numbers. */
@@ -20,11 +21,14 @@ function alwaysOpen(state: MessageState): boolean {
 const rows = computed(() =>
   stateOrder.map((state) => ({ state, fixed: alwaysOpen(state), open: alwaysOpen(state) || opened.has(state) })),
 )
-const total = (channel: Channel) => stateOrder.reduce((sum, state) => sum + props.totals.channels[channel][state], 0)
+
+// The button of a state goes away when its explanation can't be closed any more.
+const table = useTemplateRef('table')
+keepFocus(table, [() => props.totals], (lost) => document.getElementById(lost.getAttribute('aria-controls') ?? ''))
 </script>
 
 <template>
-  <table class="states">
+  <table ref="table" class="states">
     <caption>
       Mesajların durumu
       <span class="quiet">{{ totals.completed ? 'Son hali' : live ? 'Şu anda' : `Saat ${formatClock(at)}, eski olabilir` }}</span>
@@ -61,7 +65,7 @@ const total = (channel: Channel) => stateOrder.reduce((sum, state) => sum + prop
             :class="{ none: totals.channels[channel][state] === 0 }"
           >{{ formatNumber(totals.channels[channel][state]) }}</td>
         </tr>
-        <tr v-if="open" :id="`meaning-${state}`">
+        <tr v-if="open" :id="`meaning-${state}`" tabindex="-1">
           <td class="meaning" :colspan="channels.length + 1">{{ stateMeanings[state] }}</td>
         </tr>
         <tr v-if="state === 'pending' && !totals.completed" class="part" data-testid="retrying">
@@ -73,7 +77,7 @@ const total = (channel: Channel) => stateOrder.reduce((sum, state) => sum + prop
     <tfoot>
       <tr>
         <th scope="row">Toplam</th>
-        <td v-for="channel in channels" :key="channel" :data-testid="`total-${channel}`">{{ formatNumber(total(channel)) }}</td>
+        <td v-for="channel in channels" :key="channel" :data-testid="`total-${channel}`">{{ formatNumber(totalOf(totals.channels[channel])) }}</td>
       </tr>
     </tfoot>
   </table>

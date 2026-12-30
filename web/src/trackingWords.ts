@@ -1,4 +1,4 @@
-import type { Channel, Message, MessageState, Totals } from './api'
+import type { Channel, ChannelTotals, Message, MessageState, Totals } from './api'
 import { formatNumber } from './format'
 
 /**
@@ -40,7 +40,7 @@ const reasons = new Map([
   ['connection_lost', 'Yanıt gelmeden bağlantı koptu'],
   ['unreachable', 'Sağlayıcıya ulaşılamadı'],
   ['http_429', 'Sağlayıcı yavaşlatma istedi'],
-  ['consent_withdrawn', 'Kişi izni geri çekti'],
+  ['consent_withdrawn', 'Kişi iznini geri çekti'],
   ['attempts_used_up', 'Deneme hakkı bitti'],
 ])
 
@@ -54,6 +54,9 @@ export function reasonWords(code: string): string {
   return code
 }
 
+/** How many messages a channel has. The retries are a part of the waiting ones. */
+export const totalOf = (channel: ChannelTotals) => stateOrder.reduce((sum, state) => sum + channel[state], 0)
+
 /** All messages of the campaign, by state. */
 export function sumOf(totals: Totals) {
   const by = (state: MessageState) => totals.channels.sms[state] + totals.channels.email[state]
@@ -62,9 +65,19 @@ export function sumOf(totals: Totals) {
   return { by, left, settled, all: left + settled }
 }
 
+const onlyMessage: Record<MessageState, string> = {
+  pending: 'Tek mesaj henüz sonuçlanmadı.',
+  sending: 'Tek mesaj henüz sonuçlanmadı.',
+  sent: 'Tek mesajı sağlayıcı kabul etti.',
+  skipped: 'Tek mesaj atlandı.',
+  failed: 'Tek mesaj başarısız oldu.',
+  unknown: 'Tek mesaj belirsiz kaldı.',
+}
+
 /** The state of the whole campaign in one sentence. */
 export function summary(totals: Totals): string {
   const { by, left, settled, all } = sumOf(totals)
+  if (all === 1) return onlyMessage[stateOrder.find((state) => by(state) === 1)!]
   if (left > 0) return `${formatNumber(all)} mesajdan ${formatNumber(settled)} tanesi sonuçlandı.`
   if (by('sent') === all) return `${formatNumber(all)} mesajın tamamını sağlayıcı kabul etti.`
   const parts = [
@@ -77,7 +90,7 @@ export function summary(totals: Totals): string {
   return `${formatNumber(all)} mesajdan ${said.join(', ')}.`
 }
 
-const noLaterCampaign = 'Kişi bu kanaldan sonraki kampanyaları almayacak.'
+const noLaterCampaign = 'Kişiye bu kanaldan artık kampanya gönderilmeyecek.'
 
 /** What a withdrawn consent, or one that was given again, means for this message. */
 export function consentWords({ state, attempts, consent }: Message): string {

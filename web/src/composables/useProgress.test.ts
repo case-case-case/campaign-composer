@@ -102,6 +102,49 @@ describe('useProgress', () => {
     ])
   })
 
+  it('takes two short pauses with a lost connection between them for two', async () => {
+    const { next, connection, heard, phase } = setUp()
+    await next(sending())
+    const paused = sending({ paused_reason: 'throttled' }, { paused_reason: 'throttled' })
+    await next(paused)
+    connection.value = 'reconnecting'
+    await pass(20_000)
+    await next(paused)
+    expect(phase.value).toBe('sending')
+    expect(heard.join()).not.toContain('ara verildi')
+    for (let i = 0; i < 4; i++) await next(paused) // this one lasts
+    expect(phase.value).toBe('paused')
+    expect(heard.at(-1)).toContain('ara verildi')
+  })
+
+  it('does not end an outage that it has told about because the connection was lost meanwhile', async () => {
+    const { next, connection, heard, phase } = setUp()
+    for (let i = 0; i < 6; i++) await next(down)
+    connection.value = 'reconnecting'
+    await pass(20_000)
+    await next(gap) // between two tries of the workers
+    connection.value = 'reconnecting'
+    await pass(20_000)
+    await next(gap) // and once more
+    await next(down)
+    expect(phase.value).toBe('paused')
+    const [lost, back] = ['Canlı bağlantı koptu, yeniden bağlanılıyor. Sayılar eski olabilir.', 'Canlı bağlantı yeniden kuruldu.']
+    expect(heard).toEqual([
+      'Gönderim sürüyor.',
+      'SMS ve e-posta gönderimine ara verildi: Sağlayıcıya ulaşılamıyor.',
+      lost, back, lost, back,
+    ])
+  })
+
+  it('does not tell about a lost connection or old numbers before there were any', async () => {
+    const { next, connection, heard } = setUp()
+    connection.value = 'reconnecting'
+    await nextTick()
+    expect(heard).toEqual([])
+    await next(sending())
+    expect(heard).toEqual(['Gönderim sürüyor.'])
+  })
+
   it('does not say that a finished campaign has just started', async () => {
     const { next, heard, phase } = setUp()
     await next(completed())

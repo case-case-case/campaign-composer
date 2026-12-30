@@ -1,9 +1,18 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { filterQuery, type Channel, type Message, type MessageFilter, type MessageState, type Totals } from '../api'
+import {
+  filterQuery,
+  type Channel,
+  type Message,
+  type MessageFilter,
+  type MessagePage,
+  type MessageState,
+  type Totals,
+} from '../api'
 import { isAwaited, useRecipients } from '../composables/useRecipients'
 import { formatNumber } from '../format'
+import { keepFocus } from '../keepFocus'
 import { channelNames, channelOrder, consentWords, formatClock, reasonWords, stateNames, stateOrder } from '../trackingWords'
 import StateMark from './StateMark.vue'
 
@@ -20,25 +29,43 @@ const filter = computed<MessageFilter>(() => {
   const { state, channel, page } = route.query
   return {
     state: stateOrder.find((known) => known === state) ?? '',
-    channel: channelOrder.find((known) => known === channel) ?? '',
+    channel: props.channels.find((known) => known === channel) ?? '',
     page: /^[1-9]\d{0,8}$/.test(String(page)) ? Number(page) : 1,
   }
 })
 const choose = (change: Partial<MessageFilter>) =>
   router.replace({ query: filterQuery({ ...filter.value, page: 1, ...change }) })
 
+/** There are fewer pages than before, because messages have changed their state. */
+const isTooFar = (page: MessagePage | null) => page !== null && page.page > page.pages
+
+const said = ref('') // for a screen reader
+
 const refresh = () => load({ ...filter.value })
+/** Loads the list for somebody who has asked for it, and tells what came of it. */
+async function ask() {
+  if ((await refresh()) && !isTooFar(list.value)) said.value = result()
+}
+
+/** The words differ for each filter, because the same ones again aren't read out. */
+function result(): string {
+  if (problem.value) return `Liste yüklenemedi. ${problem.value}`
+  const { state, channel } = filter.value
+  const { total, page, pages } = list.value!
+  const found = total === 0 ? 'mesaj yok' : `${formatNumber(total)} mesaj${pages > 1 ? `, sayfa ${page} / ${pages}` : ''}`
+  return `${state ? stateNames[state] : 'Hepsi'}${channel && `, ${channelNames[channel]}`}: ${found}.`
+}
+
+void refresh()
 watch(
   () => JSON.stringify(filter.value),
   () => {
     // The address has already changed when the page is being left.
-    if (route.params.id === props.id) void refresh()
+    if (route.params.id === props.id) void ask()
   },
-  { immediate: true },
 )
 watch(list, (now) => {
-  // There are fewer pages than before, because messages have changed their state.
-  if (now && now.page > now.pages) void choose({ page: now.pages })
+  if (now && isTooFar(now)) void choose({ page: now.pages })
 })
 
 const completed = computed(() => props.totals?.completed ?? false)
@@ -57,7 +84,9 @@ watch(settled, () => {
 
 async function turnTo(page: number) {
   if (page < 1 || page > (list.value?.pages ?? 1)) return
-  await choose({ page })
+  // The address already has a page that couldn't be loaded.
+  if (page === filter.value.page) void ask()
+  else await choose({ page })
   await nextTick()
   title.value?.scrollIntoView({ block: 'start' })
   title.value?.focus({ preventScroll: true })
@@ -75,8 +104,8 @@ function detail(m: Message): string {
   return m.state === 'pending' && m.consent ? `Yeniden denenecek: ${reason}` : reason
 }
 
-const said = ref('')
 async function press(m: Message) {
+  if (busy.has(m.id)) return
   await setConsent(m, !m.consent)
   const now = list.value?.messages.find((row) => row.id === m.id)
   if (!now) return
@@ -88,10 +117,13 @@ watch(list, (now, before) => {
   const m = now?.messages.find((row) => awaited.has(row.id) && !isAwaited(row))
   if (m && !busy.has(m.id)) said.value = `${nameOf(m)}, ${channelNames[m.channel]}: ${stateNames[m.state]}.`
 })
+
+const section = useTemplateRef('section')
+keepFocus(section, [list, problem], () => title.value)
 </script>
 
 <template>
-  <section aria-labelledby="recipients-title">
+  <section ref="section" aria-labelledby="recipients-title">
     <div class="row">
       <div class="row__write stack">
         <h2 id="recipients-title" ref="title" tabindex="-1">Alıcılar</h2>
@@ -124,20 +156,20 @@ watch(list, (now, before) => {
         </div>
       </div>
       <div class="row__result stack">
-        <div v-if="problem" class="note note--wrong stack">
-          <p>Liste yüklenemedi. {{ problem }}</p>
-          <button type="button" class="button button--second" @click="refresh">Tekrar dene</button>
-        </div>
-        <template v-else-if="list && !completed">
-          <p class="quiet">
-            Liste {{ formatClock(at) }} itibarıyla. Kendiliğinden yenilenmez, gönderim sürerken eskiyebilir.
-          </p>
-          <button type="button" class="button button--second" @click="refresh">Listeyi yenile</button>
-        </template>
+        <p v-if="problem" class="note note--wrong">
+          Liste yüklenemedi. {{ problem }} <template v-if="list">Ekrandaki, önceki listedir.</template>
+        </p>
+        <p v-else-if="list && !completed" class="quiet">
+          Liste {{ formatClock(at) }} itibarıyla. Kendiliğinden yenilenmez, gönderim sürerken eskiyebilir.
+        </p>
+        <!-- One button for both, so that it keeps the focus. -->
+        <button v-if="problem || (list && !completed)" type="button" class="button button--second" @click="ask">
+          {{ problem ? 'Tekrar dene' : 'Listeyi yenile' }}
+        </button>
       </div>
     </div>
 
-    <div class="row row--last">
+    <div class="row">
       <div class="row__write stack">
         <p v-if="!list && !problem">Alıcılar yükleniyor.</p>
         <template v-if="list">
@@ -179,7 +211,8 @@ watch(list, (now, before) => {
                     {{ m.consent ? 'Bu kanaldan çıkar (simülasyon)' : 'Çıkarmayı geri al (simülasyon)'
                     }}<span class="sr-only">: {{ nameOf(m) }}, {{ channelNames[m.channel] }}</span>
                   </button>
-                  <span v-if="rowProblems.has(m.id)" class="problem">{{ rowProblems.get(m.id) }}</span>
+                  <span v-if="busy.has(m.id)" class="quiet">Kaydediliyor.</span>
+                  <span v-else-if="rowProblems.has(m.id)" class="problem">{{ rowProblems.get(m.id) }}</span>
                   <span v-else-if="consentWords(m)" class="quiet">{{ consentWords(m) }}</span>
                 </td>
               </tr>

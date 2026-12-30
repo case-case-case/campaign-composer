@@ -2,14 +2,14 @@
 import { computed } from 'vue'
 import type { Channel, ChannelTotals } from '../api'
 import { formatNumber } from '../format'
-import { channelNames, pauseWords, stateNames, stateOrder } from '../trackingWords'
+import { channelNames, pauseWords, stateNames, stateOrder, totalOf } from '../trackingWords'
 
 /** One channel: how much of it is settled, what was accepted, and why it waits. */
-const props = defineProps<{ channel: Channel; totals: ChannelTotals; pause: string; live: boolean }>()
+const props = defineProps<{ channel: Channel; totals: ChannelTotals; pause: string; live: boolean; completed: boolean }>()
 
 const name = channelNames[props.channel]
 const left = computed(() => props.totals.pending + props.totals.sending)
-const all = computed(() => stateOrder.reduce((sum, state) => sum + props.totals[state], 0))
+const all = computed(() => totalOf(props.totals))
 const parts = computed(() => stateOrder.map((state) => ({ state, count: props.totals[state] })).filter((p) => p.count > 0))
 </script>
 
@@ -40,13 +40,14 @@ const parts = computed(() => stateOrder.map((state) => ({ state, count: props.to
       <p class="accepted">
         <strong class="count">{{ formatNumber(totals.sent) }} {{ name }}</strong> kabul edildi
       </p>
-      <div class="now" :class="{ 'now--open': left > 0 }">
+      <div class="now" :class="{ 'now--open': !completed }">
         <p v-if="left === 0" class="quiet">Bu kanalda bekleyen mesaj kalmadı.</p>
-        <p v-else-if="pause" class="note">
-          <strong>{{ pauseWords(pause) }}.</strong> Mesajlar kaybolmaz, gönderim kendiliğinden sürer.
-        </p>
+        <!-- Without a connection nobody knows what is happening now. -->
         <template v-else-if="live">
-          <p v-if="totals.per_second > 0">Saniyede {{ formatNumber(totals.per_second) }} {{ name }}</p>
+          <p v-if="pause" class="note">
+            <strong>{{ pauseWords(pause) }}.</strong> Mesajlar kaybolmaz, gönderim kendiliğinden sürer.
+          </p>
+          <p v-else-if="totals.per_second > 0">Saniyede {{ formatNumber(totals.per_second) }} {{ name }}</p>
           <p v-else class="quiet">Son 5 saniyede kabul edilen {{ name }} yok.</p>
         </template>
       </div>

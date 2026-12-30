@@ -24,8 +24,11 @@ export function useRecipients(id: string) {
     return mine
   }
 
-  /** Loads a page. What is on the screen stays there until the answer comes. */
-  async function load(filter: MessageFilter) {
+  /**
+   * Loads a page. What is on the screen stays there until the answer comes. It
+   * returns false if another page was asked for meanwhile.
+   */
+  async function load(filter: MessageFilter): Promise<boolean> {
     wanted = filter
     loading.value = true
     await inTurn(async () => {
@@ -42,12 +45,13 @@ export function useRecipients(id: string) {
       }
       if (wanted === filter) loading.value = false
     })
+    return wanted === filter
   }
 
-  /** Replaces one row and leaves the others where they are. */
-  function replace(row: Message) {
+  /** Changes one row and leaves the others where they are. */
+  function change(message: string, now: Partial<Message>) {
     if (!list.value) return
-    list.value = { ...list.value, messages: list.value.messages.map((m) => (m.id === row.id ? row : m)) }
+    list.value = { ...list.value, messages: list.value.messages.map((m) => (m.id === message ? { ...m, ...now } : m)) }
   }
 
   const pages = new Map<string, number>()
@@ -56,16 +60,17 @@ export function useRecipients(id: string) {
    * Finds a message whatever its state is now. A filter by state would lose it as
    * soon as the state changes. Without one the list is in the order of the user IDs
    * and never changes, so this halves it until the page is found, and remembers it.
+   * `ask` decides when each request has its turn.
    */
-  async function find({ id: message, user_id, channel }: Message): Promise<Message | undefined> {
+  async function reload({ id: message, user_id, channel }: Message, ask: typeof inTurn = (work) => work()) {
     let [first, last] = [1, Infinity]
     let page = pages.get(message) ?? 1
     while (first <= last) {
-      const answer = await listMessages(id, { state: '', channel, page })
+      const answer = await ask(() => listMessages(id, { state: '', channel, page }))
       const found = answer.messages.find((m) => m.id === message)
       if (found) {
         pages.set(message, page)
-        return found
+        return change(message, found)
       }
       const end = answer.messages.at(-1)
       if (end && end.user_id < user_id) first = page + 1
@@ -73,12 +78,6 @@ export function useRecipients(id: string) {
       last = Math.min(last, answer.pages)
       page = Math.floor((first + last) / 2)
     }
-    return undefined
-  }
-
-  async function reload(row: Message) {
-    const found = await find(row)
-    if (found) replace(found)
   }
 
   /** Withdraws or gives back the consent for the channel of this message. */
@@ -91,7 +90,7 @@ export function useRecipients(id: string) {
       await inTurn(async () => {
         await saveConsent(row.user_id, row.channel, granted)
         saved = true
-        replace({ ...row, consent: granted })
+        change(row.id, { consent: granted }) // the row can be newer than what was clicked
         await reload(row)
       })
     } catch (error) {
@@ -109,9 +108,8 @@ export function useRecipients(id: string) {
     if (following || awaited.length === 0) return
     following = true
     try {
-      await inTurn(async () => {
-        for (const row of awaited) await reload(row)
-      })
+      // Each request queues up again, so that a click waits for one of them at most.
+      for (const row of awaited) await reload(row, inTurn)
     } catch {
       // The next change of the totals tries again.
     } finally {

@@ -266,7 +266,7 @@ The page does decide when to ask: it blocks the approval while something isn't s
 
 **Alternatives:** "sent" or "delivered"; count unclear messages as failed; leave the reconnecting to `EventSource`.
 
-**Why:** the provider only tells us that it took a message, not that it arrived. If an unclear message were called failed, somebody might send it again by hand, and the person could get it twice. `EventSource` reports every failure in the same way, so it can't tell an unknown campaign from a server that is away. It also sees nothing wrong with a connection that is open but silent. The page takes 10 seconds without numbers for a lost connection.
+**Why:** the provider only tells us that it took a message, not that it arrived. If an unclear message were called failed, somebody might send it again by hand, and the person could get it twice. `EventSource` reports every failure in the same way, so it can't tell an unknown campaign from a server that is away. It also sees nothing wrong with a connection that is open but silent. The page takes 10 seconds without numbers for a lost connection, or 3 seconds when somebody comes back to the tab.
 
 **Cost:** the words need explanations, which the page has for each state. Every reconnection costs one more request. The numbers are live, but the recipient list isn't: it says when it was loaded, and changes when the marketer asks or when the campaign is completed. Only a person who was just taken out is followed. The api can't return a single message, so finding that row can take a few requests. An open page holds one connection while a campaign is being sent, and browsers allow about six to one address.
 

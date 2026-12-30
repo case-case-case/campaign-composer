@@ -113,6 +113,27 @@ describe('useTracking', () => {
     expect(FakeEvents.opened).toHaveLength(2) // a good connection is left alone
   })
 
+  it.each([
+    ['the tab becomes visible', () => showTab('visible')],
+    ['the network comes back', () => window.dispatchEvent(new Event('online'))],
+  ])('does not wait for the silence to end when %s and the totals are old', async (_, event) => {
+    trackingApi()
+    const { connection } = await follow()
+    const first = FakeEvents.last
+    first.send(sending())
+    await pass(2000) // one or two can be late
+    event()
+    await pass(0)
+    expect(connection.value).toBe('live')
+    expect(FakeEvents.opened).toHaveLength(1)
+    await pass(2000)
+    event()
+    expect(connection.value).toBe('reconnecting')
+    expect(first.closed).toBe(true)
+    await pass(0)
+    expect(FakeEvents.opened).toHaveLength(2)
+  })
+
   it('does nothing when the tab is hidden', async () => {
     trackingApi()
     await follow()

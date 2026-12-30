@@ -83,6 +83,7 @@ export function trackingApi(start = approved(), messages: Message[] = []) {
   const size = 3
   const lists: string[] = []
   const consents: { path: string; body: unknown }[] = []
+  const order: ('list' | 'consent')[] = [] // both kinds of requests, as they came in
   const next: Record<'list' | 'consent', (() => Response | Promise<Response>)[]> = { list: [], consent: [] }
 
   function list(query: URLSearchParams): Response {
@@ -100,12 +101,14 @@ export function trackingApi(start = approved(), messages: Message[] = []) {
     const url = new URL(path, 'http://localhost')
     if (url.pathname.endsWith('/messages')) {
       lists.push(url.search)
+      order.push('list')
       return (next.list.shift() ?? (() => list(url.searchParams)))()
     }
     const person = /^\/api\/users\/(\d+)\/consents\/(\w+)$/.exec(url.pathname)
     if (person) {
       const body = JSON.parse(String(init.body)) as { granted: boolean }
       consents.push({ path, body })
+      order.push('consent')
       const instead = next.consent.shift()
       if (instead) return instead()
       for (const m of messages) if (String(m.user_id) === person[1] && m.channel === person[2]) m.consent = body.granted
@@ -113,7 +116,7 @@ export function trackingApi(start = approved(), messages: Message[] = []) {
     }
     return others(path, init)
   })
-  return { ...api, messages, lists, consents, next }
+  return { ...api, messages, lists, consents, order, next }
 }
 
 /** Lets the time pass, and everything that waits for it. */

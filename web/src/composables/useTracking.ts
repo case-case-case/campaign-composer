@@ -15,6 +15,9 @@ const waits = [1_000, 2_000, 4_000, 8_000, 10_000]
  */
 const silence = 10_000
 
+/** Older totals than this aren't current any more for somebody who has just come back. */
+const old = 3_000
+
 /** Follows an approved campaign until it is completed. */
 export function useTracking(id: string) {
   const campaign = shallowRef<Campaign | null>(null)
@@ -95,27 +98,33 @@ export function useTracking(id: string) {
     connection.value = last
   }
 
-  /** Tries at once, for example because the network is back. */
+  /** Tries at once instead of waiting. */
   function retry() {
     if (connection.value !== 'reconnecting') return
     failures = 0
     void connect()
   }
 
+  /** The connection may have died while nobody looked or without a network. */
+  function wake() {
+    if (connection.value === 'live' && Date.now() - at.value > old) lost()
+    retry()
+  }
+
   function whenVisible() {
-    if (document.visibilityState === 'visible') retry()
+    if (document.visibilityState === 'visible') wake()
   }
 
   function start() {
     document.addEventListener('visibilitychange', whenVisible)
-    window.addEventListener('online', retry)
+    window.addEventListener('online', wake)
     void connect()
   }
 
   function stop() {
     end()
     document.removeEventListener('visibilitychange', whenVisible)
-    window.removeEventListener('online', retry)
+    window.removeEventListener('online', wake)
   }
 
   return { campaign, review, totals, at, connection, problem, start, retry, stop }

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { reasonWords, stateNames, stateOrder } from './trackingWords'
+import type { MessageState } from './api'
+import { completed, message, sending } from './testing/fakeTracking'
+import { consentWords, reasonWords, stateNames, stateOrder, summary } from './trackingWords'
 
 describe('words about sending', () => {
   it('has a word for every state', () => {
@@ -17,10 +19,28 @@ describe('words about sending', () => {
     ['timeout', 'Sağlayıcı zamanında yanıt vermedi'],
     ['connection_lost', 'Yanıt gelmeden bağlantı koptu'],
     ['unreachable', 'Sağlayıcıya ulaşılamadı'],
-    ['consent_withdrawn', 'Kişi izni geri çekti'],
+    ['consent_withdrawn', 'Kişi iznini geri çekti'],
     ['attempts_used_up', 'Deneme hakkı bitti'],
     ['something_new', 'something_new'],
     ['http_', 'http_'],
     ['constructor', 'constructor'],
   ])('explains %s', (code, words) => expect(reasonWords(code)).toBe(words))
+
+  it('has a sentence of its own for a campaign with one message', () => {
+    const none = { pending: 0, retrying: 0, sending: 0, sent: 0, skipped: 0 }
+    expect(summary(sending({ ...none, pending: 1 }, none))).toBe('Tek mesaj henüz sonuçlanmadı.')
+    const ends: [MessageState, string][] = [
+      ['sent', 'Tek mesajı sağlayıcı kabul etti.'],
+      ['skipped', 'Tek mesaj atlandı.'],
+      ['failed', 'Tek mesaj başarısız oldu.'],
+      ['unknown', 'Tek mesaj belirsiz kaldı.'],
+    ]
+    for (const [state, words] of ends) expect(summary(completed({ sent: 0, [state]: 1 }, { sent: 0 }))).toBe(words)
+  })
+
+  it('says what an opt-out means for the next campaigns', () => {
+    expect(consentWords(message(1, { state: 'failed', consent: false }))).toBe(
+      'Kişiye bu kanaldan artık kampanya gönderilmeyecek.',
+    )
+  })
 })
