@@ -206,6 +206,14 @@ var ordinary = []understood{
 	{"Yeni sezon kampanyasını sepetini terk edenlere duyur", rule(abandoned(30)), both, "", nil},
 	{"Müşterileri %20 indirimle geri kazanalım", nil, both, "%20 indirim", nil},
 	{"İzmir'dekilere yeni ürün teklifi yapalım", rule(in("İzmir")), both, "", nil},
+	{"Antalya'da yaşayan müşterilere özel %40 indirim. Resmi bir dille yazın.", rule(in("Antalya")), both, "%40 indirim", nil},
+	{"Ankaralı müşterilere mesaj gönderir misin?", rule(in("Ankara")), both, "", nil},
+	{"Kısa, samimi bir mesaj yazalım: herkese %10 indirim", nil, both, "%10 indirim", nil},
+	{"Tüm müşterilere SMS at", nil, bySMS, "", nil},
+	{"Müşterilere SMS yazın ve mail atın", nil, both, "", nil},
+	{"Müşterilere e posta atalım, kısa olsun", nil, byEmail, "", nil},
+	{"Sepetini terk edenlere hatırlatma at", rule(abandoned(30)), both, "", nil},
+	{"Müşterilerimize teşekkür edelim", nil, both, "", nil},
 	{"Tüm müşteriler için özel %20 indirim", nil, both, "%20 indirim", nil},
 	{"Sepetini terk edenlere mesaj yazın", rule(abandoned(30)), both, "", nil},
 	{"Yeni ürünlere özel %20 indirim, herkese duyur", nil, both, "%20 indirim", nil},
@@ -301,6 +309,41 @@ func TestMockUnknownWords(t *testing.T) {
 	})
 }
 
+// Many short words are also a product, a kind of person or a time, and some only
+// look the same without Turkish letters: "kısa" is short, "kışa" is to the winter.
+func TestMockWordsWithTwoMeanings(t *testing.T) {
+	for _, word := range strings.Fields("Et At Atın Yaz Yazın Yazar Yazarlar Gelin Gel Gelir Gider Yollar Olur Kısa Kışa Kışı Samimi Sıcak Nazik " +
+		"Eğlenceli Resmi Dil Ton Yalnız Özel Yeni Geri Hatırlatma") {
+		for _, place := range []string{"* ürünü satın alanlara %20 indirim", "* satın alanlara mesaj gönder",
+			"Sepetine * ekleyenlere mesaj", "* müşterilerimize %20 indirim"} {
+			brief := strings.Replace(place, "*", word, 1)
+			d := write(t, llm.MessagesRequest{Brief: brief, Channels: both})
+			if p := propose(t, brief); !slices.Equal(p.Unsupported, []string{brief}) || strings.Contains(d.SMSBody, "ndirim") {
+				t.Errorf("%s: unsupported %q, text %q", brief, p.Unsupported, d.SMSBody)
+			}
+		}
+	}
+	bought := rule(activity("purchase", true, 30))
+	checkBriefs(t, []understood{
+		{"Et ürünü satın alanlara mesaj gönder", bought, both, "", []string{"Et ürünü satın alanlara mesaj gönder"}},
+		{"Son 30 günde et satın alanlara %10 indirim", bought, both, "", []string{"Son 30 günde et satın alanlara %10 indirim"}},
+		{"Sepetinde et ürünü unutanlara mesaj", rule(abandoned(30)), both, "", []string{"Sepetinde et ürünü unutanlara mesaj"}},
+		{"Sepetine et ekleyenlere mesaj", rule(activity("cart_add", true, 30)), both, "", []string{"Sepetine et ekleyenlere mesaj"}},
+		{"Gelin müşterilerimize özel %20 indirim", nil, both, "", []string{"Gelin müşterilerimize özel %20 indirim"}},
+		{"Yazar müşterilerimize %20 indirim", nil, both, "", []string{"Yazar müşterilerimize %20 indirim"}},
+		{"Yaz indirimini müşterilere duyur", nil, both, "", []string{"Yaz indirimini müşterilere duyur"}},
+		{"Yeni ürünlere yaz indirimi, herkese duyur", nil, both, "", []string{"Yeni ürünlere yaz indirimi"}},
+		{"Geri gelen müşterilere mesaj", nil, both, "", []string{"Geri gelen müşterilere mesaj"}},
+		{"Müşterilere mesaj at ürünleri için", nil, both, "", []string{"Müşterilere mesaj at ürünleri için"}},
+		{"Müşterilere SMS yaz kampanyası için", nil, bySMS, "", []string{"Müşterilere SMS yaz kampanyası için"}},
+		{"Müşterilere hatırlatma at ürünleri için", nil, both, "", []string{"Müşterilere hatırlatma at ürünleri için"}},
+		{"Samimi bir dille yaz kampanyası", nil, both, "", []string{"Samimi bir dille yaz kampanyası"}},
+		{"Müşterileri at, mesaj gönder", nil, both, "", []string{"Müşterileri at"}},
+		{"Müşterilere mesaj gönder, kampanya yaz", nil, both, "", []string{"kampanya yaz"}},
+		{"Müşterilere mesaj at yarışı için", nil, both, "", []string{"Müşterilere mesaj at yarışı için"}},
+	})
+}
+
 // All words are known here, but one rule can't say what the brief says.
 func TestMockTwoAudiences(t *testing.T) {
 	checkBriefs(t, []understood{
@@ -393,6 +436,8 @@ func TestMockUnsureDiscounts(t *testing.T) {
 		{"Müşterilere duyur, %25 indirim bitti", nil, both, "", []string{"%25 indirim bitti"}},
 		{"Müşterilere duyur, %20 indirim iptal oldu", nil, both, "", []string{"%20 indirim iptal oldu"}},
 		{"Herkese %25 indirim, iptal", nil, both, "", []string{"Herkese %25 indirim", "iptal"}},
+		{"Müşterilerimize %20 indirim, geçerli değil", nil, both, "", []string{"Müşterilerimize %20 indirim", "geçerli değil"}},
+		{"Müşterilerimize %20 indirim, geçersiz", nil, both, "", []string{"Müşterilerimize %20 indirim", "geçersiz"}},
 		{"Kampanya iptal. Herkese %25 indirim gönder", nil, both, "", []string{"Kampanya iptal", "Herkese %25 indirim gönder"}},
 		{"Müşterilere %20 indirim yapamayız", nil, both, "", []string{"Müşterilere %20 indirim yapamayız"}},
 		{"İkinci ürüne %50 indirim", nil, both, "", []string{"İkinci ürüne %50 indirim"}},

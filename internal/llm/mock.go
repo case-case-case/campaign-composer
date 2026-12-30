@@ -48,7 +48,11 @@ const (
 	// endings change the meaning, such as "-siz", without.
 	ending = `(?:l[ae]r)?(?:[iu]?m(?:[iu]z)?|[iu]?n[iu]z|s?[iu])?(?:n?[iu]n|[ny]?[iu]|[ny]?[ae]|n?[dt][ae](?:n|ki)?|y?l[ae])?`
 	// request is what can follow a verb that asks for something, never "-me".
-	request = `(?:y?[iu]n(?:[iu]z)?|y?[ae]l[iu]m|[iu]?yor(?:uz|um)|[iu]?l?s[iu]n(?:l[ae]r)?|[aeiu]?r|m[ae]k)?`
+	request = `(?:y?[iu]n(?:[iu]z)?|y?[ae]l[iu]m|[iu]?yor(?:uz|um)|[iu]?l?s[iu]n(?:l[ae]r)?|m[ae]k)?`
+	asks    = `(?:gonder|yolla|ilet|duyur|bildir|hatirlat|hazirla|tanimla|yap|ver|ed)`
+	last    = `(?:$| (?:[.,:]|ve ))` // the verb ends a Turkish clause
+	tone    = `(?:samimi|sicak|kisa|nazik|eglenceli|resmi)`
+	text    = `(?:mesaj|sms|(?:e-?)?posta|(?:e-?)?mail|hatirlatma|duyuru)`
 	who     = `(?:l[ae]r(?:[ae]|[iu]n)?)?` // not the object: "Ankaralıları atla"
 	did     = `(?:y?[ae]n` + who + `|mis)(?: |$)`
 	didNot  = `m[ae](?:y[ae]n` + who + `|mis|d[ae]n)(?: |$)`
@@ -106,23 +110,29 @@ var (
 	// The number of a discount stands right before "indirim", or after a colon.
 	discount = regexp.MustCompile(`(?:%|\byuzde )([1-9]\d?|100)(?:'?l[iu]k)?` + until + ` indirim` + ending + `(?: |$)|` +
 		`\bindirim` + ending + `(?: basladi)? : (?:%|yuzde )([1-9]\d?|100)` + until + `(?: |$)`)
-	unsure = regexp.MustCompile(`%|yuzde|indirim|iptal`)
+	unsure = regexp.MustCompile(`%|yuzde|indirim|iptal|gecerli degil|gecersiz`)
 
-	// Words that change nothing about who gets what.
-	harmless = regexp.MustCompile(`^(?:[|.,:]|ve|ile|de|da|hem|icin|bir|bu|olarak|sadece|yalniz|yalnizca|hic|` +
-		`tum|butun|herkes[ei]?|hepsi(?:n[ei])?|merhaba|selam|lutfen|samimi|sicak|kisa|nazik|eglenceli|resmi|` +
-		`haber|var|basladi|oldugunu|iceren|istiyoru[mz]|et|m[iu]s[iu]n(?:[iu]z)?|` +
-		`(?:musteri|kullanici|kisi|urun|mesaj|kampanya|duyuru|indirim|firsat|teklif|tesekkur|ton|dil)` + ending + `|` +
-		`(?:gonder|yolla|ilet|duyur|bildir|hatirlat|hazirla|tanimla|at|yaz|yap|ver|ed|ol|git|gel)` + request + `)$`)
-	// Words that are harmless only in these places. "Yeni müşteriler" are not everyone,
-	// and "hatırlatma" alone can mean "don't remind".
+	// Words that change nothing about who gets what. None of them may also be a
+	// product, a kind of person, a time or a place, not even without Turkish letters.
+	harmless = regexp.MustCompile(`^(?:[|.,:]|ve|ile|de|da|hem|icin|bir|bu|olarak|sadece|yalnizca|hic|tum|butun|herkes[ei]?|hepsi(?:n[ei])?|` +
+		`merhaba|selam|lutfen|haber|var|basladi|oldugunu|iceren|istiyoru[mz]|m[iu]s[iu]n(?:[iu]z)?|(?:ol|git|gel)s[iu]n(?:l[ae]r)?|` +
+		`(?:musteri|kullanici|urun|mesaj|kampanya|duyuru|indirim|firsat|teklif|tesekkur)` + ending + `|` +
+		`kisil[ae]r(?:[ae]|[iu]n?)?|` + asks + request + `|yaz(?:[ae]l[iu]m|[iu]yor(?:uz|um)|[iu]?l?s[iu]n))$`)
+	// Words that are harmless only in these places, each in a group. "Yeni müşteriler"
+	// are not everyone, "hatırlatma" can mean "don't remind", "et" is also meat, "yaz"
+	// summer, "at" a horse, and "kışa", to the winter, looks like "kısa" here.
+	// The tone comes first, because it stands in front of the others.
 	inPlace = []*regexp.Regexp{
-		regexp.MustCompile(`\bhatirlatma(?:si(?:n[iu])?)? (?:mesaj|yap|gonder|at)`),
-		regexp.MustCompile(`\byeni (?:bir )?(?:kampanya|urun` + ending + `(?: [^|]|$)|sezon(?:[iu]m[iu]z)?(?:[iu](?: |$)| (?:kampanya|urun|indirim|firsat|basladi)))`),
-		regexp.MustCompile(`\bozel (?:bir |(?:%|yuzde )\d+ )?(?:indirim|kampanya|teklif|firsat)|` +
-			`(?:[ae]|\|) ozel(?:$| (?:[.,:%]|yuzde|bir |mesaj|duyuru|sms|e-?posta|mail))|\bgeri (?:gels|kazan)[a-z]*`),
+		regexp.MustCompile(`\b(` + tone + `(?:(?: ve| ,)? ` + tone + `)*)(?:$| (?:[.,:]|olsun|(?:bir )?` + text + `|bir (?:kampanya|indirim)|` +
+			`(?:bir )?((?:dil|ton)` + ending + `)(?: (yaz(?:[iu]n(?:[iu]z)?)?)` + last + `| |$)))`),
+		regexp.MustCompile(`\b(hatirlatma(?:si(?:n[iu])?)?) (?:mesaj|yap|gonder|(at` + request + `)` + last + `)|\bteklif (et)(?: |$)|\b(geri (?:gel|kazan)` + request + `)(?: |$)|` +
+			`\b(` + asks + `[aeiu]?r) m[iu]s[iu]n`),
+		regexp.MustCompile(text + `'?` + ending + ` (at` + request + `|yaz(?:[iu]n(?:[iu]z)?)?)` + last),
+		regexp.MustCompile(`\b(yeni) (?:bir )?(?:kampanya|urun` + ending + `(?: [^|]|$))|` +
+			`\b(yeni sezon(?:[iu]m[iu]z)?)(?:[iu](?: |$)| (?:kampanya|urun|indirim|firsat|basladi))`),
+		regexp.MustCompile(`\b(ozel) (?:bir |(?:%|yuzde )\d+ )?(?:indirim|kampanya|teklif|firsat)|` +
+			`(?:[ae]|\|) (ozel)(?:$| (?:[.,:%]|yuzde|bir |mesaj|duyuru|sms|e-?posta|mail))`),
 	}
-	placed = regexp.MustCompile(`^(?:hatirlatma[a-z]*|yeni|ozel|geri|sezon[a-z]*|kazan` + request + `)$`)
 )
 
 func (*Mock) ProposeSegment(ctx context.Context, r SegmentRequest) ([]byte, error) {
@@ -200,9 +210,7 @@ func understand(text string) proposal {
 	who, where := b.spans(people), b.spans(cities)
 	activity := b.activity(namesPeriod)
 	for _, pattern := range inPlace {
-		for _, span := range b.spans(pattern) {
-			b.use(span, placed)
-		}
+		b.useGroups(pattern)
 	}
 	b.oneAudience(who, where)
 	p.addCities("in", b.take(cities))
@@ -308,6 +316,18 @@ func (b *brief) use(span [2]int, only *regexp.Regexp) (text string) {
 		}
 	}
 	return text
+}
+
+// useGroups takes out the words that are in a group of a match.
+func (b *brief) useGroups(pattern *regexp.Regexp) {
+	text := b.text()
+	for _, at := range pattern.FindAllStringSubmatchIndex(text, -1) {
+		for i := 2; i < len(at); i += 2 {
+			if at[i] >= 0 {
+				b.use([2]int{strings.Count(text[:at[i]], " "), strings.Count(text[:at[i+1]], " ")}, nil)
+			}
+		}
+	}
 }
 
 // take takes out every match and returns its words.
