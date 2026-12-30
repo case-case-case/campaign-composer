@@ -1,7 +1,9 @@
 FROM node:24-alpine AS web-source
 WORKDIR /web
 COPY web/package.json web/package-lock.json ./
-RUN npm ci --no-audit --no-fund
+# npm waits very long for a download that hangs. After three minutes it starts again,
+# with what has already arrived. The second time it may take as long as it needs.
+RUN timeout 180 npm ci --no-audit --no-fund || npm ci --no-audit --no-fund
 COPY web/ ./
 
 FROM web-source AS web
