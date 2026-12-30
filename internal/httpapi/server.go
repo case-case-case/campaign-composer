@@ -13,9 +13,14 @@ import (
 	"campaigncomposer/internal/campaign"
 	"campaigncomposer/internal/generate"
 	"campaigncomposer/internal/llm"
+	"campaigncomposer/internal/metrics"
+	"campaigncomposer/internal/tracking"
 )
 
 const (
+	// totalsInterval is how often a campaign that somebody watches is counted.
+	totalsInterval = time.Second
+
 	// pingInterval is how often an open stream sends something, whatever happens.
 	pingInterval = 15 * time.Second
 
@@ -40,6 +45,8 @@ type api struct {
 	Deps
 	campaigns *campaign.Service
 	generator *generate.Runner
+	hub       *tracking.Hub
+	metrics   *metrics.API
 
 	ping, writeLimit time.Duration
 }
@@ -52,10 +59,13 @@ func newAPI(deps Deps) *api {
 		deps.Stopping = context.Background()
 	}
 	campaigns := &campaign.Service{Pool: deps.Pool, Now: time.Now}
+	numbers := metrics.NewAPI(deps.Pool)
 	return &api{
 		Deps:      deps,
 		campaigns: campaigns,
-		generator: &generate.Runner{LLM: deps.LLM, Campaigns: campaigns},
+		generator: &generate.Runner{LLM: deps.LLM, Campaigns: campaigns, OnCall: numbers.Call},
+		hub:       tracking.NewHub(deps.Pool, totalsInterval),
+		metrics:   numbers,
 		ping:      pingInterval, writeLimit: writeLimit,
 	}
 }
@@ -64,6 +74,7 @@ func (a *api) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", handleHealthz)
 	mux.HandleFunc("GET /readyz", handleReadyz(a.Pool))
+	mux.Handle("GET /metrics", a.metrics.Handler())
 
 	for pattern, h := range map[string]handler{
 		"GET /api/meta":                          a.meta,
@@ -73,6 +84,8 @@ func (a *api) handler() http.Handler {
 		"PATCH /api/campaigns/{id}":              a.updateCampaign,
 		"POST /api/campaigns/{id}/generate":      a.generate,
 		"POST /api/campaigns/{id}/approve":       a.approveCampaign,
+		"GET /api/campaigns/{id}/events":         a.events,
+		"GET /api/campaigns/{id}/messages":       a.listMessages,
 		"PUT /api/users/{id}/consents/{channel}": a.putConsent,
 		// What isn't a route of the API must not look like a page of the app.
 		"/api":  noRoute,

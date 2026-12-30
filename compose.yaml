@@ -87,6 +87,12 @@ services:
       # expire, and Postgres allows 100 for all containers together.
       DATABASE_URL: postgres://app:app@postgres:5432/app?sslmode=disable&pool_max_conns=20
       PROVIDER_URL: http://mock-provider:8081
+    healthcheck:
+      # Its own port, which isn't published. It also has /metrics.
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9090/healthz"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
     deploy:
       replicas: 2
     # A worker finishes the requests that it has started, in at most 10 seconds.

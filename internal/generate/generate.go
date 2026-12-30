@@ -31,7 +31,26 @@ const attempts = 2
 type Runner struct {
 	LLM       llm.Client
 	Campaigns *campaign.Service
+
+	// OnCall, if set, is told how each model call ended: one of Calls and one of
+	// Results.
+	OnCall func(call, result string)
 }
+
+// What OnCall can be told.
+var (
+	Calls   = []string{segmentCall, messagesCall}
+	Results = []string{resultOK, resultStopped, string(notACampaign), string(invalidOutput),
+		string(refused), string(cutOff), string(unavailable)}
+)
+
+const (
+	segmentCall  = "segment"
+	messagesCall = "messages"
+
+	resultOK      = "ok"
+	resultStopped = "stopped" // by the marketer, by a shutdown or by a failure of ours
+)
 
 // Event is one step of the progress, for the marketer's screen. Data is written
 // as JSON.
@@ -162,7 +181,7 @@ func (j *job) run(ctx context.Context, id string, revision int, part string) err
 func (j *job) segment(ctx context.Context) error {
 	c := j.campaign
 	var s segmentAnswer
-	err := j.call(ctx, "segment", func(previous string, errs []string) ([]byte, error) {
+	err := j.call(ctx, segmentCall, func(previous string, errs []string) ([]byte, error) {
 		return j.LLM.ProposeSegment(ctx, llm.SegmentRequest{Brief: c.Brief, Previous: previous, Errors: errs})
 	}, func(out []byte, _ bool) (problems []string, err error) {
 		s, problems, err = readSegment(out)
@@ -190,7 +209,7 @@ func (j *job) segment(ctx context.Context) error {
 func (j *job) messages(ctx context.Context) error {
 	c := j.campaign
 	var d content.Draft
-	err := j.call(ctx, "messages", func(previous string, errs []string) ([]byte, error) {
+	err := j.call(ctx, messagesCall, func(previous string, errs []string) ([]byte, error) {
 		if len(errs) > 0 {
 			if err := j.send("content_reset", struct{}{}); err != nil {
 				return nil, err
@@ -277,8 +296,12 @@ func (j *job) call(ctx context.Context, name string, ask func(previous string, e
 		default:
 			problems, err = read(out, attempt == attempts-1)
 		}
+		outcome := result(problems, err)
 		slog.InfoContext(ctx, "llm call", append([]any{"campaign", j.campaign.ID, "call", name,
-			"result", result(problems, err), "duration", took}, details...)...)
+			"result", outcome, "duration", took}, details...)...)
+		if j.OnCall != nil {
+			j.OnCall(name, outcome)
+		}
 		if err != nil || len(problems) == 0 {
 			return err
 		}
@@ -287,18 +310,18 @@ func (j *job) call(ctx context.Context, name string, ask func(previous string, e
 	return invalidOutput
 }
 
-// result is how one attempt ended, as a word for the log.
+// result is how one attempt ended, as one of Results.
 func result(problems []string, err error) string {
 	var expected failure
 	switch {
 	case errors.As(err, &expected):
 		return string(expected)
 	case err != nil:
-		return "stopped"
+		return resultStopped
 	case len(problems) > 0:
 		return string(invalidOutput)
 	}
-	return "ok"
+	return resultOK
 }
 
 // expect turns the errors of the campaign service that aren't our fault into

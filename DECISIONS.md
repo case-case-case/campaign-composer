@@ -225,3 +225,13 @@ Our mock honours the key until it is restarted. For a provider that doesn't, the
 **Why:** listening on `127.0.0.1` keeps other computers out, but not other websites. Any page that is open in the same browser can send requests to `localhost`, and could approve a campaign or start paid calls to Claude. Browsers say where a request comes from in `Sec-Fetch-Site` or `Origin`, and a page can't change that. There is no token to keep.
 
 **Cost:** it protects against websites, not against programs on this computer: a request without these headers, such as one from `curl`, is let through. A website that makes its own domain name point to `127.0.0.1` (DNS rebinding) would count as our own page. Only a list of allowed host names would stop that, and it isn't built.
+
+## 21. Live tracking asks the database every second and sends complete totals
+
+**Decision:** while somebody watches a campaign, the api counts its messages once a second, with one query for all viewers of that campaign. It sends the complete totals to each of them as a server-sent event. When nobody watches, there are no queries.
+
+**Alternatives:** PostgreSQL `LISTEN/NOTIFY`, so that a change is reported when it happens; WebSockets; the browser asks again and again.
+
+**Why:** a campaign changes about 80 times a second on each channel, so notifications would have to be collected into one update a second anyway. They would also need a connection that is always open, and a full count after each reconnect, because notifications are lost while nobody listens. With complete totals there is nothing to catch up on: someone who was away for ten seconds misses the steps in between, and the next event has everything. The browser never sends anything on this connection, so WebSockets would add nothing.
+
+**Cost:** a change shows up to a second late. Every second, each watched campaign costs one query that reads all of its messages. The totals say how many, not who, so the page has to load the recipient list separately. With several copies of the api, each one would make its own queries.

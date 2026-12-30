@@ -9,7 +9,7 @@
 
 ## Layout
 
-- `cmd/api`: HTTP server for the API and the web app; `cmd/setup`: runs the migrations, seeds an empty database and exits; `cmd/mockprovider`: fake SMS and email service on :8081; `cmd/worker`: sends on both channels, two copies in Compose
+- `cmd/api`: HTTP server for the API and the web app; `cmd/setup`: runs the migrations, seeds an empty database and exits; `cmd/mockprovider`: fake SMS and email service on :8081; `cmd/worker`: sends on both channels, two copies in Compose, health and metrics on :9090
 - `internal/db`: pool, migrations, the `Querier` interface
 - `internal/httpapi`: routes, request bodies by exact names, error answers, server-sent events, protection against other websites, request log, files of the web app
 - `internal/channel`: channel names
@@ -26,6 +26,8 @@
 - `internal/provider`: client for the SMS and email service: one request for each `Send`, its outcome and `Retry-After`
 - `internal/queue`: leases messages to workers, checks each attempt and decides the final states
 - `internal/worker`: the sending loop of one channel: claim, slot, last check, request, result; retries, pauses and shutdown
+- `internal/tracking`: the totals of a campaign, the hub that reads them once for all viewers, and the recipient list
+- `internal/metrics`: Prometheus metrics of the api (from the database, and model calls) and of the workers (attempts)
 - `internal/logging`: sets up `log/slog` for every program and discards Go's standard log, which could print a provider's answer
 - `internal/testdb`: a separate database for each test, and campaigns with messages to send
 - `migrations/`: goose SQL files, embedded in the binaries

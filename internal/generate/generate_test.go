@@ -809,6 +809,51 @@ func TestLogs(t *testing.T) {
 	}
 }
 
+// The hook sees every call, also one of a second attempt, with a result from the
+// list that the metrics start from.
+func TestOnCall(t *testing.T) {
+	f := setup(t)
+	c := f.create(brief)
+	for _, tt := range []struct {
+		model *script
+		part  string
+		want  []string
+	}{
+		{&script{segments: []reply{{out: "{}"}, {out: goodSegment}}, messages: []reply{{out: badMessages}, {out: goodMessages}}},
+			generate.All, []string{"segment invalid_output", "segment ok", "messages invalid_output", "messages ok"}},
+		{&script{messages: []reply{{err: llm.ErrRefused}}}, generate.Messages, []string{"messages refused"}},
+		{&script{messages: []reply{{err: llm.ErrCutOff}}}, generate.Messages, []string{"messages cut_off"}},
+		{&script{messages: []reply{{err: errors.New("secret")}}}, generate.Messages, []string{"messages unavailable"}},
+		{&script{messages: []reply{{out: goodMessages, during: func() { panic("not reached") }}}}, "", nil},
+		{&script{segments: []reply{{out: `{"is_campaign":false,"conditions":[],"unsupported":[],"channels":[]}`}}},
+			generate.All, []string{"segment not_a_campaign"}},
+	} {
+		tt.model.t = t
+		var got []string
+		r := &generate.Runner{LLM: tt.model, Campaigns: f.Service, OnCall: func(call, result string) {
+			got = append(got, call+" "+result)
+			if !slices.Contains(generate.Calls, call) || !slices.Contains(generate.Results, result) {
+				t.Errorf("%s %s isn't in the lists", call, result)
+			}
+		}}
+		_ = r.Run(f.ctx, c.ID, f.get(c.ID).Revision, tt.part, func(generate.Event) error { return nil })
+		if !slices.Equal(got, tt.want) {
+			t.Errorf("OnCall saw %q, want %q", got, tt.want)
+		}
+	}
+
+	stopped := ""
+	gone := errors.New("the browser has left")
+	r := &generate.Runner{LLM: &script{t: t, messages: []reply{{out: goodMessages}}}, Campaigns: f.Service,
+		OnCall: func(_, result string) { stopped = result }}
+	if err := r.Run(f.ctx, c.ID, f.get(c.ID).Revision, generate.Messages, func(generate.Event) error { return gone }); !errors.Is(err, gone) {
+		t.Errorf("Run returned %v", err)
+	}
+	if stopped != "stopped" || !slices.Contains(generate.Results, stopped) {
+		t.Errorf("OnCall saw %q, want stopped", stopped)
+	}
+}
+
 // A letter typed as two code points counts, and is saved, as one.
 func TestTextIsNormalised(t *testing.T) {
 	f := setup(t)

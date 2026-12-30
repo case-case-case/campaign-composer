@@ -3,6 +3,7 @@ package httpapi
 import (
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 )
@@ -28,7 +29,8 @@ func secure(next http.Handler) http.Handler {
 }
 
 // logRequests logs the route and never the address, which can hold an ID or a
-// query. Successful health checks are left out: they come every two seconds.
+// query. Health checks and scrapes that went well are left out: they come every
+// few seconds.
 func logRequests(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		started := time.Now()
@@ -41,7 +43,7 @@ func logRequests(next http.Handler) http.Handler {
 		if route = "/" + route; r.Pattern == "" {
 			route = ""
 		}
-		if (route == "/healthz" || route == "/readyz") && recorder.status == http.StatusOK {
+		if recorder.status == http.StatusOK && slices.Contains([]string{"/healthz", "/readyz", "/metrics"}, route) {
 			return
 		}
 		slog.InfoContext(r.Context(), "request", "method", r.Method, "route", route,

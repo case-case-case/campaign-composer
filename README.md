@@ -16,7 +16,7 @@ make down
 
 ## Try it with curl
 
-This makes a campaign from a request, shows the draft and approves it, with the mock model unless you have set a key:
+This makes a campaign from a request, shows the draft, approves it and follows the sending until it is completed. On the way it withdraws the consent of one person who is still waiting, so one message ends as `skipped`. It uses the mock model unless you have set a key.
 
 ```sh
 API=localhost:8080/api
@@ -25,6 +25,10 @@ ID=$(curl -s $API/campaigns -H "$JSON" -d "{\"brief\":\"Son 30 g√ºnde sepetine √
 curl -sN $API/campaigns/$ID/generate -H "$JSON" -d '{"revision":1,"part":"all"}'
 curl -s $API/campaigns/$ID
 curl -s $API/campaigns/$ID/approve -H "$JSON" -d '{"revision":3,"confirmed":[]}'
+PERSON=$(curl -s "$API/campaigns/$ID/messages?state=pending&channel=sms&page=2" | sed 's/.*"user_id":\([0-9]*\).*/\1/')
+curl -s -X PUT $API/users/$PERSON/consents/sms -H "$JSON" -d '{"granted":false}'
+curl -sN $API/campaigns/$ID/events
+curl -s "$API/campaigns/$ID/messages?state=skipped"
 ```
 
 If the approval answers with `invalid`, it lists what to correct and which confirmations are missing; put their keys into `confirmed`.
@@ -80,6 +84,15 @@ A message ends as `sent`, `failed`, `skipped` (consent withdrawn) or `unknown`. 
 
 The workers log message IDs, outcomes and reason codes: `docker compose logs worker`.
 
+## Tracking and metrics
+
+`GET /api/campaigns/{id}/events` is a stream of server-sent events. Every second it sends the complete totals of an approved campaign: messages by state, the speed, whether a channel is paused and why, and the most common errors. It ends when the campaign is completed. A viewer whose connection drops misses nothing that the next event doesn't have. `GET /api/campaigns/{id}/messages` lists the recipients.
+
+Prometheus metrics, which hold no customer data:
+
+- `localhost:8080/metrics`: `campaign_messages` by channel and state, `queue_oldest_due_seconds`, and `llm_calls_total` by call and result. The numbers from the database are at most 5 seconds old.
+- port 9090 of each worker, inside the Docker network only: `send_attempts_total` by channel and outcome, and `send_duration_seconds`. To see them: `docker compose exec worker wget -qO- http://127.0.0.1:9090/metrics`
+
 ## Tests
 
 The Go tests need only Docker and make. They run in containers against a temporary PostgreSQL.
@@ -99,5 +112,4 @@ The api and the workers are Go programs backed by one PostgreSQL database. A one
 
 Not built yet:
 
-- live tracking of a campaign that is being sent
 - web interface

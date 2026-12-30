@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"campaigncomposer/internal/channel"
 	"campaigncomposer/internal/httpapi"
 	"campaigncomposer/internal/llm"
 	"campaigncomposer/internal/testdb"
@@ -105,6 +106,27 @@ func TestShutdownEndsGeneration(t *testing.T) {
 	wait(t, "the model to stop", model.stopped)
 	if list := stream.rest(); len(list) != 0 {
 		t.Errorf("events %v", list)
+	}
+}
+
+// Claim: the same for somebody who watches a campaign.
+func TestShutdownEndsTracking(t *testing.T) {
+	pool := testdb.New(t)
+	stopping, stop := context.WithCancel(ctx)
+	defer stop()
+	server := httptest.NewServer(httpapi.New(httpapi.Deps{Pool: pool, LLM: &llm.Mock{}, Stopping: stopping}))
+	t.Cleanup(server.Close)
+	a := &app{t: t, pool: pool, url: server.URL}
+	id := testdb.Campaign(t, pool, channel.SMS, 1)
+	stream := newEvents(t, a.request("GET", "/api/campaigns/"+id+"/events", "").Body)
+	stream.next()
+	stream.next()
+	stop()
+	shutDown(t, server.Config)
+	for _, e := range stream.rest() { // one may have been on its way
+		if readTotals(t, e).Completed {
+			t.Error("the campaign isn't completed")
+		}
 	}
 }
 

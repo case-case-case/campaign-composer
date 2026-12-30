@@ -825,6 +825,7 @@ func TestRequestLog(t *testing.T) {
 	a.call("GET", "/GizliYol", "")
 	a.call("POST", "/api/campaigns", `{"brief":"GizliMetin"}`, "Origin", "https://gizli.example")
 	a.call("GET", "/readyz", "")
+	a.call("GET", "/metrics", "")
 
 	want := []string{
 		"POST /api/campaigns 201", "GET /api/campaigns/{id} 200", "PATCH /api/campaigns/{id} 409",
@@ -874,6 +875,198 @@ func TestWholeFlowOverHTTP(t *testing.T) {
 			t.Errorf("%d messages by %s, the review said %d", n, ch, draft.Review.Counts[ch])
 		}
 	}
+
+	fake := a.work(mockprovider.Config{MaxDelay: 20 * time.Millisecond, Limit: 100})
+	fake.Script("sms", "400", "500", "drop")
+	progress := newEvents(t, a.request("GET", "/api/campaigns/"+id+"/events", "").Body).rest()
+	if len(progress) < 2 || names(progress) != "totals" {
+		t.Fatalf("progress %v", progress)
+	}
+	last := readTotals(t, progress[len(progress)-1])
+	if !last.Completed {
+		t.Errorf("the last totals are %+v", last)
+	}
+	for i, e := range progress[:len(progress)-1] {
+		if readTotals(t, e).Completed {
+			t.Errorf("totals %d of %d are completed", i+1, len(progress))
+		}
+	}
+	delivered := map[string]int{}
+	for _, e := range fake.Log() {
+		if e.Delivered {
+			delivered[e.Channel]++
+		}
+	}
+	for ch, want := range approved.Approval {
+		c := last.Channels[ch]
+		if c.Sent != delivered[ch] || c.Sent+c.Failed != want || c.Pending+c.Sending+c.Skipped+c.Unknown != 0 {
+			t.Errorf("%s: totals %+v, %d delivered of %d approved", ch, c, delivered[ch], want)
+		}
+	}
+	if want := []recentError{{"sms", "http_400", 1}}; !slices.Equal(last.Errors, want) {
+		t.Errorf("errors %v, want %v", last.Errors, want)
+	}
+}
+
+type recentError struct {
+	Channel, Reason string
+	Count           int
+}
+
+// totals are the data of a totals event.
+type totals struct {
+	Completed bool
+	Channels  map[string]struct{ Pending, Retrying, Sending, Sent, Failed, Skipped, Unknown int }
+	Errors    []recentError
+}
+
+func readTotals(t *testing.T, e event) (got totals) {
+	t.Helper()
+	if err := json.Unmarshal([]byte(e.data), &got); err != nil || e.name != "totals" || len(got.Channels) != 2 {
+		t.Fatalf("event %v: %v", e, err)
+	}
+	return got
+}
+
+// Claim: the live stream says at once where a campaign stands, ends after the
+// completed totals, and is an ordinary error if there is nothing to follow.
+func TestEvents(t *testing.T) {
+	a := newApp(t)
+	a.people()
+	draft := a.ready().Campaign.ID
+	for path, want := range map[string]struct {
+		status int
+		code   string
+	}{
+		unknownID: {404, "not_found"}, "x": {404, "not_found"}, draft: {409, "not_approved"},
+	} {
+		answer := a.call("GET", "/api/campaigns/"+path+"/events", "")
+		answer.wantError(want.status, want.code)
+	}
+
+	id := testdb.Campaign(t, a.pool, channel.SMS, 2)
+	// The ID may be written in capitals, and is still one campaign.
+	res := a.request("GET", "/api/campaigns/"+strings.ToUpper(id)+"/events", "")
+	if got := res.Header.Get("Content-Type"); res.StatusCode != 200 || got != "text/event-stream" {
+		t.Fatalf("status %d, Content-Type %q", res.StatusCode, got)
+	}
+	stream := newEvents(t, res.Body)
+	if comment, _ := stream.next(); comment != (event{}) {
+		t.Errorf("starts with %v", comment)
+	}
+	first, _ := stream.next()
+	if got := readTotals(t, first); got.Completed || got.Channels["sms"].Pending != 2 {
+		t.Errorf("first totals %+v", got)
+	}
+	if _, err := a.pool.Exec(ctx, `UPDATE messages SET state = 'unknown'`); err != nil {
+		t.Fatal(err)
+	}
+	rest := stream.rest()
+	if len(rest) == 0 || !readTotals(t, rest[len(rest)-1]).Completed {
+		t.Errorf("the stream ended with %v", rest)
+	}
+
+	// Finished before anyone watched.
+	late := newEvents(t, a.request("GET", "/api/campaigns/"+id+"/events", "").Body).rest()
+	if len(late) != 1 || !readTotals(t, late[0]).Completed {
+		t.Errorf("a finished campaign streams %v", late)
+	}
+}
+
+// page is an answer of the recipient list.
+type page struct {
+	Messages []struct {
+		ID        string
+		UserID    int64  `json:"user_id"`
+		FirstName string `json:"first_name"`
+		Channel   string
+		Recipient string
+		State     string
+		LastError *string    `json:"last_error"`
+		SentAt    *time.Time `json:"sent_at"`
+		Consent   bool
+	}
+	Page, Pages, Total int
+}
+
+// Claim: the recipient list comes in pages that have everybody exactly once, can
+// be filtered, and says who accepts the channel now.
+func TestMessages(t *testing.T) {
+	a := newApp(t)
+	id := testdb.Campaign(t, a.pool, channel.SMS, 101)
+	testdb.Campaign(t, a.pool, channel.SMS, 3) // of another campaign
+	if _, err := a.pool.Exec(ctx, `UPDATE messages SET state = 'sent', sent_at = now() WHERE id IN (
+		SELECT id FROM messages WHERE campaign_id = $1 ORDER BY user_id LIMIT 50)`, id); err != nil {
+		t.Fatal(err)
+	}
+	get := func(query string) (p page) {
+		t.Helper()
+		a.call("GET", "/api/campaigns/"+id+"/messages"+query, "").want(200, &p)
+		return p
+	}
+	seen := map[string]bool{}
+	for i, size := range []int{50, 50, 1, 0} {
+		p := get(fmt.Sprintf("?page=%d", i+1))
+		if len(p.Messages) != size || p.Page != i+1 || p.Pages != 3 || p.Total != 101 {
+			t.Errorf("page %d has %d messages, says %d of %d with %d", i+1, len(p.Messages), p.Page, p.Pages, p.Total)
+		}
+		for _, m := range p.Messages {
+			seen[m.ID] = true
+		}
+	}
+	if len(seen) != 101 {
+		t.Errorf("the pages have %d different messages, want 101", len(seen))
+	}
+	for query, want := range map[string][2]int{ // pages and messages in all
+		"": {3, 101}, "?state=&channel=&page=": {3, 101}, "?state=sent": {1, 50}, "?state=pending&page=2": {2, 51},
+		"?state=failed": {1, 0}, "?channel=sms": {3, 101}, "?channel=email": {1, 0},
+	} {
+		if p := get(query); p.Pages != want[0] || p.Total != want[1] {
+			t.Errorf("%q: %d messages in %d pages, want %d in %d", query, p.Total, p.Pages, want[1], want[0])
+		}
+	}
+
+	sent := get("?state=sent").Messages[0]
+	waiting := get("?state=pending").Messages[0]
+	if sent.SentAt == nil || sent.LastError != nil || waiting.SentAt != nil || !waiting.Consent ||
+		!strings.HasPrefix(waiting.Recipient, "+90000") || !strings.HasPrefix(waiting.FirstName, "Test") {
+		t.Errorf("sent %+v, waiting %+v", sent, waiting)
+	}
+	var answer map[string]bool
+	a.call("PUT", fmt.Sprintf("/api/users/%d/consents/sms", waiting.UserID), `{"granted":false}`).want(200, &answer)
+	if now := get("?state=pending").Messages[0]; now.ID != waiting.ID || now.Consent {
+		t.Errorf("after the consent was withdrawn: %+v", now)
+	}
+
+	for _, query := range []string{"state=x", "state=Sent", "channel=push", "page=0", "page=-1", "page=x", "page=1.5", "page=99999999999"} {
+		answer := a.call("GET", "/api/campaigns/"+id+"/messages?"+query, "")
+		field, _, _ := strings.Cut(query, "=")
+		if problems, _ := answer.wantError(400, "bad_input"); !slices.Equal(problems, []string{field + " invalid"}) {
+			t.Errorf("%s: problems %q", query, problems)
+		}
+	}
+	answerUnknown := a.call("GET", "/api/campaigns/"+unknownID+"/messages", "")
+	answerUnknown.wantError(404, "not_found")
+	a.people()
+	if body := a.call("GET", "/api/campaigns/"+a.ready().Campaign.ID+"/messages", "").body; strings.TrimSpace(body) !=
+		`{"messages":[],"page":1,"pages":1,"total":0}` {
+		t.Errorf("a draft has %s", body)
+	}
+}
+
+// Claim: /metrics of the api has the messages in the database and the model
+// calls, and isn't in the request log.
+func TestMetricsRoute(t *testing.T) {
+	a := newApp(t)
+	testdb.Campaign(t, a.pool, channel.SMS, 3)
+	newEvents(t, a.generate(a.create("Ankara'daki müşterilere indirim").Campaign.ID, 1, "all").Body).rest()
+	got := a.call("GET", "/metrics", "")
+	for _, line := range []string{`campaign_messages{channel="sms",state="pending"} 3`,
+		`llm_calls_total{call="segment",result="ok"} 1`, `llm_calls_total{call="messages",result="ok"} 1`, "queue_oldest_due_seconds "} {
+		if !strings.Contains(got.body, "\n"+line) {
+			t.Errorf("no %s in %s", line, got.body)
+		}
+	}
 }
 
 // Claim: a whole campaign leaves nothing in the log about who gets it or what it
@@ -894,13 +1087,8 @@ func TestLogsHaveNoPersonalData(t *testing.T) {
 	fake := a.work(mockprovider.Config{Limit: 1000})
 	fake.Script("sms", "500", "drop", "400", "429:1")
 	fake.Script("email", "400", "drop")
-	eventually(t, "every message to end", func() bool {
-		var open int
-		if err := a.pool.QueryRow(ctx, `SELECT count(*) FROM messages WHERE state IN ('pending', 'sending')`).Scan(&open); err != nil {
-			t.Fatal(err)
-		}
-		return open == 0
-	})
+	newEvents(t, a.request("GET", "/api/campaigns/"+id+"/events", "").Body).rest()
+	a.call("GET", "/api/campaigns/"+id+"/messages?state=sent", "").want(200, new(page))
 
 	logged := log.String()
 	if !strings.Contains(logged, "attempt failed") || !strings.Contains(logged, "llm call") {

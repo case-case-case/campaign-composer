@@ -1,9 +1,35 @@
 package main
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
+
+	"campaigncomposer/internal/channel"
+	"campaigncomposer/internal/metrics"
+	"campaigncomposer/internal/provider"
 )
+
+func TestRoutes(t *testing.T) {
+	numbers := metrics.NewWorker()
+	numbers.Attempt(channel.SMS, provider.Accepted, time.Second)
+	for path, want := range map[string]struct {
+		status int
+		text   string
+	}{
+		"/healthz": {http.StatusOK, ""},
+		"/metrics": {http.StatusOK, `send_attempts_total{channel="sms",outcome="accepted"} 1`},
+		"/":        {http.StatusNotFound, ""},
+	} {
+		rec := httptest.NewRecorder()
+		routes(numbers.Handler()).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != want.status || !strings.Contains(rec.Body.String(), want.text) {
+			t.Errorf("GET %s = %d %s", path, rec.Code, rec.Body)
+		}
+	}
+}
 
 func TestCheckProviderURL(t *testing.T) {
 	for _, good := range []string{"http://mock-provider:8081", "https://sms.example.com", "https://sms.example.com/api/"} {
