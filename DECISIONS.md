@@ -259,3 +259,13 @@ That alone isn't enough. A website can make its own domain name point to `127.0.
 **Cost:** the answer comes about a second after typing instead of at once, and every pause costs a review of the whole audience. Without a connection nothing is checked; the page keeps the text and says that it isn't saved. The page still counts the characters of the sample texts for a text that isn't too long, although the review has the length of the longest one. One hint repeats a limit of the server, 1 to 365 days, because its message for a wrong condition doesn't say which value is wrong.
 
 The page does decide when to ask: it blocks the approval while something isn't saved, and it keeps the last channel on.
+
+## 24. The tracking page only says what we know
+
+**Decision:** a message that the provider took is "Kabul edildi" (accepted), never "delivered". One that may have been accepted is "Belirsiz" (unclear), and as soon as there is one, the page explains why we don't send it again. When the page loses its connection, the last numbers stay with their time, and the title calls them the last known state. The page reconnects by itself, with waits of 1 to 10 seconds. Before each attempt it asks for the campaign with an ordinary request.
+
+**Alternatives:** "sent" or "delivered"; count unclear messages as failed; leave the reconnecting to `EventSource`.
+
+**Why:** the provider only tells us that it took a message, not that it arrived. If an unclear message were called failed, somebody might send it again by hand, and the person could get it twice. `EventSource` reports every failure in the same way, so it can't tell an unknown campaign from a server that is away. It also sees nothing wrong with a connection that is open but silent. The page takes 10 seconds without numbers for a lost connection.
+
+**Cost:** the words need explanations, which the page has for each state. Every reconnection costs one more request. The numbers are live, but the recipient list isn't: it says when it was loaded, and changes when the marketer asks or when the campaign is completed. Only a person who was just taken out is followed. The api can't return a single message, so finding that row can take a few requests. An open page holds one connection while a campaign is being sent, and browsers allow about six to one address.

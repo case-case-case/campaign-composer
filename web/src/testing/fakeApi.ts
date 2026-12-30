@@ -95,6 +95,8 @@ export function fakeApi(start: CampaignAnswer) {
         return answer()
       case 'GET':
         return answer()
+      case 'MESSAGES': // trackingApi has some
+        return json({ messages: [], page: 1, pages: 1, total: 0 })
       case 'PATCH': {
         const { revision, ...edit } = call.body as { revision: number; brief?: string } & Edit
         if (revision !== campaign.revision || campaign.status !== 'draft') return conflict()
@@ -140,5 +142,6 @@ function nameOf({ method, path }: Call): string {
   if (path === '/api/campaigns') return method === 'POST' ? 'CREATE' : 'LIST'
   if (path.endsWith('/generate')) return 'GENERATE'
   if (path.endsWith('/approve')) return 'APPROVE'
+  if (/\/messages(\?|$)/.test(path)) return 'MESSAGES'
   return method
 }

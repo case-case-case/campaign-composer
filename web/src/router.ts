@@ -8,7 +8,8 @@ import TrackingPage from './pages/TrackingPage.vue'
 export function createAppRouter(history: RouterHistory) {
   const router = createRouter({
     history,
-    scrollBehavior: (_to, _from, saved) => saved ?? { top: 0 },
+    // A filter in the address isn't a new page.
+    scrollBehavior: (to, from, saved) => saved ?? (to.path === from.path ? false : { top: 0 }),
     // The titles say nothing about a campaign, because the browser keeps them in
     // its history.
     routes: [
@@ -22,6 +23,7 @@ export function createAppRouter(history: RouterHistory) {
     if (failure) return
     document.title = String(to.meta.title)
     if (from.matched.length === 0) return // the first page, which the browser announces
+    if (to.path === from.path) return // a filter, which keeps the focus
     await nextTick()
     document.querySelector('main')?.focus({ preventScroll: true })
   })

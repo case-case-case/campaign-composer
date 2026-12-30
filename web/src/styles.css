@@ -383,3 +383,31 @@ textarea.field {
     scroll-behavior: auto !important;
   }
 }
+
+/* The states of a message, in the bars and on the marks beside their names. The
+   first five are at least 3:1 on paper and stay apart for colour-blind people. */
+
+.state--sent {
+  --state: var(--action);
+}
+
+.state--skipped {
+  --state: #8a63b5;
+}
+
+.state--failed {
+  --state: var(--wrong);
+}
+
+.state--unknown {
+  --state: #b57a00;
+}
+
+.state--sending {
+  --state: #2ea0bb;
+}
+
+.state--pending {
+  --state: #cbd9dc;
+  --state-sign: var(--ink);
+}

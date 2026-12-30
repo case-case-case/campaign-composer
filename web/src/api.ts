@@ -157,3 +157,74 @@ export function messageOf(error: unknown): string {
   if (error instanceof ApiError || error instanceof Unreachable) return error.message
   return 'Beklenmeyen bir sorun oluştu. Tekrar deneyin.'
 }
+
+/* Following an approved campaign --------------------------------------------- */
+
+export type MessageState = 'pending' | 'sending' | 'sent' | 'failed' | 'skipped' | 'unknown'
+
+/** How many messages of a channel are in each state. `retrying` is a part of `pending`. */
+export interface ChannelTotals extends Record<MessageState, number> {
+  retrying: number
+  per_second: number
+  paused_reason: string
+}
+
+export interface RecentError {
+  channel: Channel
+  reason: string
+  count: number
+}
+
+/** The whole progress. Each one replaces the last one. */
+export interface Totals {
+  completed: boolean
+  channels: Record<Channel, ChannelTotals>
+  errors: RecentError[]
+}
+
+export interface Message {
+  id: string
+  user_id: number
+  first_name: string
+  last_name: string
+  channel: Channel
+  recipient: string
+  state: MessageState
+  attempts: number
+  last_error: string | null
+  sent_at: string | null
+  /** Whether the person accepts this channel now, not at the approval. */
+  consent: boolean
+}
+
+export interface MessagePage {
+  messages: Message[]
+  page: number
+  pages: number
+  total: number
+}
+
+/** Which messages to list. Empty means all of them. */
+export interface MessageFilter {
+  state: MessageState | ''
+  channel: Channel | ''
+  page: number
+}
+
+/** The filter as an address has it, without what isn't chosen. */
+export const filterQuery = ({ state, channel, page }: MessageFilter): Record<string, string> => ({
+  ...(state && { state }),
+  ...(channel && { channel }),
+  ...(page > 1 && { page: String(page) }),
+})
+
+/** The address of the live totals, for an EventSource. */
+export const eventsOf = (id: string) => `${one(id)}/events`
+
+export function listMessages(id: string, filter: MessageFilter): Promise<MessagePage> {
+  const query = new URLSearchParams(filterQuery(filter)).toString()
+  return call(`${one(id)}/messages${query && `?${query}`}`)
+}
+
+export const saveConsent = (user: number, channel: Channel, granted: boolean) =>
+  call<{ granted: boolean }>(`/api/users/${user}/consents/${channel}`, post({ granted }, 'PUT'))

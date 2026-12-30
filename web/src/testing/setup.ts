@@ -15,6 +15,10 @@ HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
 }
 Element.prototype.scrollIntoView ??= () => {}
 window.scrollTo = () => {}
+// A stream on which nothing ever arrives. FakeEvents stands in for a real one.
+globalThis.EventSource ??= class extends EventTarget {
+  close() {}
+} as unknown as typeof EventSource
 
 beforeEach(() => {
   document.body.innerHTML = ''

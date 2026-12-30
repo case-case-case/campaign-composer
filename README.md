@@ -1,6 +1,6 @@
 # Smart Campaign Composer
 
-A marketer writes a campaign request in Turkish, reviews the audience and the SMS and email text that Claude proposes, and approves it. Two workers then send it through a mock provider. The web interface covers everything up to the approval. Following a campaign while it is being sent works over the HTTP API only so far.
+A marketer writes a campaign request in Turkish, reviews the audience and the SMS and email text that Claude proposes, and approves it. Two workers then send it through a mock provider, while the marketer watches the messages go out.
 
 ## Setup
 
@@ -21,6 +21,12 @@ Open `http://localhost:8080`. The interface is in Turkish.
 1. **Write the request.** The app proposes an audience and writes an SMS and an email for it. The text appears while it is being written, marked as a draft.
 2. **Check the draft.** The left side of the page is what you decide. The right side is what comes out of it: how many people get a message, and what up to three of the real recipients will see. You can change or remove conditions, turn a channel off and edit every text. Changes are saved by themselves.
 3. **Approve it.** The panel at the bottom says what still blocks the approval and what you have to confirm. A last question repeats the numbers. After that the messages go out, and the campaign can't be changed any more.
+4. **Watch it being sent.** For each channel, the page counts the messages in every state once a second. It says when the provider slows the sending down or can't be reached. If the page loses its own connection, it keeps the last numbers, says that they can be old, and connects again by itself. Below is the list of recipients, with filters.
+
+To see more than a few seconds of sending, use a request to everyone, such as "Tüm müşterilere %20 indirim duyur." While it is being sent, you can:
+
+- press "Bu kanaldan çıkar (simülasyon)" next to somebody who is still waiting. This withdraws the person's consent for that channel, and the message ends as "Atlandı" (skipped), or as "Belirsiz" (unclear) if an earlier attempt may have been accepted.
+- stop the provider with `docker compose stop mock-provider`, and start it again with `docker compose start mock-provider`. Nothing is lost in between.
 
 It can be used with the keyboard alone and from a width of 360 px. The page loads nothing from other servers: its typeface, Schibsted Grotesk (SIL Open Font License), comes with the app.
 
@@ -138,7 +144,3 @@ The api and the workers are Go programs backed by one PostgreSQL database. The w
 ## Known limitations
 
 - There is no login, so the app only listens on this computer (`127.0.0.1`), answers only to `localhost` and its addresses, and refuses requests that another website sends from your browser. `ALLOWED_HOSTS` adds names to answer to.
-
-Not built yet:
-
-- live tracking in the web interface; the page of an approved campaign only says how many messages were created
