@@ -96,7 +96,7 @@ No answer of Claude needed a second attempt. The three columns have different br
 
 The 8 texts to look at have another number that could be a percentage, such as "3 ay". An AI has read them and found them right. No person has.
 
-These results were scored before the check of `win-back` became stricter. It now also asks for the "seni" of the theme, which one of its three runs in the first list doesn't have.
+These results were scored before the checks of `win-back` and `never-bought-2` became stricter. Both now ask for the slogan as the brief has it. Four runs of the first list don't have it and would count as wrong today, so 77 of 87 messages would be right.
 
 **What the first calls to Claude changed in the prompt:**
 

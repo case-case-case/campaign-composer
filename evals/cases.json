@@ -181,12 +181,12 @@
     {
       "id": "never-bought-2",
       "brief": "Aramıza katılmış ama daha tek bir sipariş bile vermemiş üyelerimize \"ilk siparişinde kargo bizden\" diyelim. SMS yeterli.",
-      "reason": "Not a single order yet means ever, as in never-bought: 365 days, and unsupported tells the marketer about the limit.",
+      "reason": "Not a single order yet means ever, as in never-bought: 365 days, and unsupported tells the marketer about the limit. The slogan is quoted, so its \"siparişinde\" may not become \"siparişinizde\".",
       "is_campaign": true,
       "rule": {"conditions": [{"kind": "event", "event": "purchase", "did": false, "within_days": 365}]},
       "channels": ["sms"],
       "has_unsupported": true,
-      "must_contain": ["kargo"]
+      "must_contain": ["siparişinde kargo"]
     },
     {
       "id": "cart-half-done",
