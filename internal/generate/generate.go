@@ -221,8 +221,8 @@ func (j *job) messages(ctx context.Context) error {
 				return nil, err
 			}
 		}
-		return j.write(ctx, llm.MessagesRequest{Brief: c.Brief, Audience: c.Rule.Describe(), Channels: c.Channels,
-			Previous: previous, Errors: errs})
+		return j.write(ctx, llm.MessagesRequest{Brief: c.Brief, Audience: c.Rule.Describe(), Unsupported: c.Unsupported,
+			Channels: c.Channels, Previous: previous, Errors: errs})
 	}, func(out []byte, last bool) (problems []string, err error) {
 		// The last answer is saved with its problems. The review shows them, and
 		// they block the approval until the marketer has corrected the text.

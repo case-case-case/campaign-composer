@@ -303,7 +303,8 @@ func TestBothCalls(t *testing.T) {
 		t.Errorf("segment request %+v", r)
 	}
 	r := model.messageRequests[0]
-	if r.Brief != brief || !slices.Equal(r.Audience, []string{"Şehir: İstanbul"}) || !slices.Equal(r.Channels, both) || r.Previous != "" || r.Errors != nil {
+	if r.Brief != brief || !slices.Equal(r.Audience, []string{"Şehir: İstanbul"}) || !slices.Equal(r.Unsupported, []string{"kadınlara"}) ||
+		!slices.Equal(r.Channels, both) || r.Previous != "" || r.Errors != nil {
 		t.Errorf("messages request %+v", r)
 	}
 }

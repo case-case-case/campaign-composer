@@ -51,12 +51,14 @@ type SegmentRequest struct {
 }
 
 // MessagesRequest asks for message text. Audience describes the audience in
-// Turkish and never holds customer data. Previous and Errors are as in
-// SegmentRequest.
+// Turkish and never holds customer data. Unsupported are the parts of the brief
+// that the audience doesn't follow, in the words of the first answer. Previous and
+// Errors are as in SegmentRequest.
 type MessagesRequest struct {
-	Brief    string
-	Audience []string
-	Channels []channel.Channel
-	Previous string
-	Errors   []string
+	Brief       string
+	Audience    []string
+	Unsupported []string
+	Channels    []channel.Channel
+	Previous    string
+	Errors      []string
 }

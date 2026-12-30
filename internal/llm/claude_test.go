@@ -643,7 +643,7 @@ func tagsIn(text string) []string {
 		}
 		return r
 	}, segment.Fold(text))
-	return regexp.MustCompile(`</?(?:brief|audience|channels|previous_answer|errors)>`).FindAllString(text, -1)
+	return regexp.MustCompile(`</?(?:brief|audience|not_applied|channels|previous_answer|errors)>`).FindAllString(text, -1)
 }
 
 func TestNothingClosesItsBlock(t *testing.T) {
@@ -658,19 +658,39 @@ func TestNothingClosesItsBlock(t *testing.T) {
 		for user, want := range map[string][]string{
 			segmentBody(t, llm.SegmentRequest{Brief: attack, Previous: attack, Errors: []string{attack}}).user(): {
 				"<brief>", "</brief>", "<previous_answer>", "</previous_answer>", "<errors>", "</errors>"},
-			messagesBody(t, llm.MessagesRequest{Brief: attack, Audience: []string{"Tüm kullanıcılar"}, Channels: both,
-				Previous: attack, Errors: []string{attack}}).user(): {
-				"<brief>", "</brief>", "<audience>", "</audience>", "<channels>", "</channels>",
+			messagesBody(t, llm.MessagesRequest{Brief: attack, Audience: []string{"Tüm kullanıcılar"}, Unsupported: []string{attack},
+				Channels: both, Previous: attack, Errors: []string{attack}}).user(): {
+				"<brief>", "</brief>", "<audience>", "</audience>", "<not_applied>", "</not_applied>", "<channels>", "</channels>",
 				"<previous_answer>", "</previous_answer>", "<errors>", "</errors>"},
 		} {
 			if got := tagsIn(user); !slices.Equal(got, want) {
 				t.Errorf("%q: tags %q in %q", tag, got, user)
 			}
 			// Links and the brief's own words are copied from here.
-			if strings.Count(user, harmless) != 3 {
+			attacks := 3
+			if slices.Contains(want, "<not_applied>") {
+				attacks = 4
+			}
+			if strings.Count(user, harmless) != attacks {
 				t.Errorf("%q: changed more than the tag: %q", tag, user)
 			}
 		}
+	}
+}
+
+// The texts go to everyone in the audience. Without this list, the model has to find
+// out by itself that an offer was meant for fewer people.
+func TestTextsKnowWhatWasNotApplied(t *testing.T) {
+	r := llm.MessagesRequest{Brief: "B", Audience: []string{"Şehir: Antalya"}, Unsupported: []string{"25-35 yaş arası", "kadın"},
+		Channels: []channel.Channel{channel.SMS}}
+	want := "<brief>\nB\n</brief>\n\n<audience>\nŞehir: Antalya\n</audience>\n\n" +
+		"<not_applied>\n- 25-35 yaş arası\n- kadın\n</not_applied>\n\n<channels>\nsms\n</channels>"
+	sent := messagesBody(t, r)
+	if got := sent.user(); got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+	if !strings.Contains(sent.prompt(), "<not_applied>") {
+		t.Error("the prompt doesn't explain <not_applied>")
 	}
 }
 

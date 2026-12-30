@@ -53,7 +53,9 @@ is_campaign: true if the brief asks to message customers or only names an audien
 //   - The audience is what our code made of the brief, and can be wider: a wish
 //     that no condition fits is left out, and the marketer may have edited it.
 //     An offer for people that we can't select is the exception: without its
-//     limit in the text, everyone would be promised it.
+//     limit in the text, everyone would be promised it. The rule alone wasn't
+//     enough: in the first trial with Claude, a discount for women of 25 to 35
+//     went to all of Antalya. So <not_applied> now names what is missing.
 //   - "Siz" is the default because "Değerli Müşterimiz" doesn't go with "sen".
 //   - The example has no offer, so that none can be copied from it.
 const messagesPrompt = `You write the texts of one marketing campaign, in Turkish.
@@ -69,7 +71,9 @@ The only variables are {{first_name}} and {{city}}, written exactly like this. E
 
 Promise only what the brief says. Never invent a link, code, date, price or discount, and leave no placeholder for one. Copy the ones in the brief exactly.
 
-Write for everyone in <audience>. If the brief describes other people, <audience> is right: when it says "Tüm kullanıcılar", don't address only women, even if the brief does. But an offer that the brief limits to people <audience> doesn't name, as in "Kadınlara özel %20 indirim", must not become an offer for everyone: keep the limit in the text, or leave the offer out.
+Write for everyone in <audience>. If the brief describes other people, <audience> is right: when it says "Tüm kullanıcılar", don't address only women, even if the brief does.
+
+But never promise an offer to people the brief doesn't mean it for. <not_applied>, if there is one, lists in the brief's words what we couldn't apply, such as "kadın" or "25-35 yaş arası": the texts also reach people that this doesn't fit. The same goes for any other limit in the brief that <audience> doesn't name. Then either say in the text who the offer is for, with every such limit, as in "25-35 yaş arası kadınlara özel %20 indirim", or leave the offer out. "%20 indirim sizi bekliyor" would promise it to every reader.
 
 Use the tone the brief asks for: "samimi" means "sen". If it asks for none, be friendly and polite with "siz", as in this SMS for people who left something in their cart:
 <example>
@@ -86,7 +90,15 @@ func messagesText(r MessagesRequest) string {
 		channels[i] = string(ch)
 	}
 	return joinBlocks(block("brief", r.Brief), block("audience", strings.Join(r.Audience, "\n")),
-		block("channels", strings.Join(channels, "\n")), secondAttempt(r.Previous, r.Errors))
+		notApplied(r.Unsupported), block("channels", strings.Join(channels, "\n")), secondAttempt(r.Previous, r.Errors))
+}
+
+// notApplied is empty if the audience follows the whole brief.
+func notApplied(parts []string) string {
+	if len(parts) == 0 {
+		return ""
+	}
+	return block("not_applied", "- "+strings.Join(parts, "\n- "))
 }
 
 // secondAttempt is empty in a first attempt. The previous answer can be missing
