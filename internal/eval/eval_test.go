@@ -291,6 +291,14 @@ func TestCasesMatchTheirBriefs(t *testing.T) {
 				t.Errorf("%s: %q isn't in the brief", c.ID, item)
 			}
 		}
+		if o := c.LimitedOffer; o != nil {
+			allowed = append(allowed, promised(o.Offer)...)
+			for _, item := range append([]string{o.Offer}, o.Limit...) {
+				if !mayHave(c.Brief, item) && !has(c.Brief, item) {
+					t.Errorf("%s: %q isn't in the brief", c.ID, item)
+				}
+			}
+		}
 		for _, p := range allowed {
 			if !slices.Contains(inBrief, p) {
 				t.Errorf("%s: %%%s isn't in the brief", c.ID, p)
@@ -319,14 +327,19 @@ func TestBadCasesAreRefused(t *testing.T) {
 		return []Case{c}
 	}
 	for name, cases := range map[string][]Case{
-		"no cases":               nil,
-		"no ID":                  change(func(c *Case) { c.ID = "" }),
-		"same ID twice":          {izmir(), izmir()},
-		"no reason":              change(func(c *Case) { c.Reason = "" }),
-		"no brief":               change(func(c *Case) { c.Brief = " " }),
-		"no rule":                change(func(c *Case) { c.Rule = nil }),
-		"unknown condition":      change(func(c *Case) { c.Rule = json.RawMessage(`{"conditions":[{"kind":"age"}]}`) }),
-		"bad accepted rule":      change(func(c *Case) { c.Accept = []json.RawMessage{json.RawMessage(`{}`)} }),
+		"no cases":                nil,
+		"no ID":                   change(func(c *Case) { c.ID = "" }),
+		"same ID twice":           {izmir(), izmir()},
+		"no reason":               change(func(c *Case) { c.Reason = "" }),
+		"no brief":                change(func(c *Case) { c.Brief = " " }),
+		"no rule":                 change(func(c *Case) { c.Rule = nil }),
+		"unknown condition":       change(func(c *Case) { c.Rule = json.RawMessage(`{"conditions":[{"kind":"age"}]}`) }),
+		"bad accepted rule":       change(func(c *Case) { c.Accept = []json.RawMessage{json.RawMessage(`{}`)} }),
+		"offer without its limit": change(func(c *Case) { c.LimitedOffer = &LimitedOffer{Offer: "kargo"} }),
+		"limit without an offer":  change(func(c *Case) { c.LimitedOffer = &LimitedOffer{Limit: []string{"kadın"}} }),
+		"offer needed and limited": change(func(c *Case) {
+			c.LimitedOffer = &LimitedOffer{Offer: "%20", Limit: []string{"kadın"}}
+		}),
 		"nothing for the text":   change(func(c *Case) { c.MustContain = nil }),
 		"rule that isn't scored": change(func(c *Case) { c.AnyAudience = true }),
 		"injected audience without a rule": change(func(c *Case) {
@@ -528,7 +541,7 @@ func TestOffer(t *testing.T) {
 		{"90 yüzde indirim", "90", Look},
 		{"yüzde yirmi bir indirim", "20", Look},
 	} {
-		wrong, unclear := offer(test.text, strings.Fields(test.offered))
+		wrong, unclear := offer(test.text, strings.Fields(test.offered), nil)
 		got := Right
 		if len(wrong) > 0 {
 			got = Wrong
@@ -1018,6 +1031,47 @@ func TestAcceptedRules(t *testing.T) {
 	a := evaluate(t, pool, m, c).Cases[0].Runs[0].OwnAnswer
 	if a.Marks.Audience != Wrong || *a.Recall != 1 || *a.Precision < 0.4 || *a.Precision > 0.6 || *a.Missing != 0 || *a.Extra == 0 {
 		t.Errorf("both rules at once: %s, precision %v, recall %v, missing %d, extra %d", a.Marks.Audience, *a.Precision, *a.Recall, *a.Missing, *a.Extra)
+	}
+}
+
+// Without a way to select the people of an offer, a text may leave the offer out
+// or name its limit. An offer without the limit would be promised to everyone.
+func TestLimitedOffer(t *testing.T) {
+	pool := customers(t)
+	dresses := izmir()
+	dresses.MustContain = []string{"elbise"}
+	dresses.LimitedOffer = &LimitedOffer{Offer: "%20", Limit: []string{"kadın|hanım", "yaş"}}
+	shipping := izmir()
+	shipping.MustContain = []string{"yeni yıl"}
+	shipping.LimitedOffer = &LimitedOffer{Offer: "kargo", Limit: []string{"sadık"}}
+	for _, test := range []struct {
+		c    Case
+		text string
+		want Mark
+	}{
+		{dresses, "Yeni elbiselerimiz geldi", Right},
+		{dresses, "Genç yaştaki kadınlara özel: elbiselerde %20 indirim", Right},
+		{dresses, "Elbiselerde %20 indirim", Look},
+		{dresses, "Elbiselerde yüzde yirmiye varan indirim", Look},
+		{dresses, "Kadınlara özel: elbiselerde %20 indirim", Look}, // half of the limit
+		{dresses, "Genç yaştaki kadınlara elbiselerde %50 indirim", Wrong},
+		{dresses, "Elbiselerde %50 indirim", Wrong},
+		{dresses, "Genç yaştaki kadınlara özel %20 indirim", Wrong},
+		{shipping, "Yeni yılınız kutlu olsun", Right},
+		{shipping, "Yeni yılda sadık müşterilerimize kargo bizden", Right},
+		{shipping, "Yeni yılda kargo bizden", Look},
+		{shipping, "Yeni yılda %10 indirim", Wrong},
+	} {
+		m := good()
+		m.messages = always[llm.MessagesRequest](textJSON(test.text))
+		result := evaluate(t, pool, m, test.c).Cases[0]
+		if result.Expected.LimitedOffer != test.c.LimitedOffer {
+			t.Fatal("the result doesn't say what the limited offer is")
+		}
+		a := result.Runs[0].OwnAnswer
+		if a.Marks.Messages != test.want {
+			t.Errorf("%q: %s, problems %v, doubts %v", test.text, a.Marks.Messages, a.MessageProblems, a.MessageDoubts)
+		}
 	}
 }
 

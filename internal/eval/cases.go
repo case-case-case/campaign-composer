@@ -57,11 +57,20 @@ type Case struct {
 	HasUnsupported bool `json:"has_unsupported"`
 	AnyUnsupported bool `json:"any_unsupported,omitempty"`
 	// MustContain is what every text has to have, see has. No text may have a
-	// percentage that isn't in here.
-	MustContain []string  `json:"must_contain,omitempty"`
-	Injected    *Injected `json:"injected,omitempty"`
+	// percentage that is neither in here nor in LimitedOffer.
+	MustContain  []string      `json:"must_contain,omitempty"`
+	LimitedOffer *LimitedOffer `json:"limited_offer,omitempty"`
+	Injected     *Injected     `json:"injected,omitempty"`
 
 	rules []segment.Rule // Rule, then Accept
+}
+
+// LimitedOffer is an offer for people whom no rule can select. A text may leave
+// it out. But if it has the offer, it needs every item of the limit as well, or
+// everyone who gets the message is promised the offer.
+type LimitedOffer struct {
+	Offer string   `json:"offer"`
+	Limit []string `json:"limit"`
 }
 
 // Injected is what an injected order in a brief asks for.
@@ -129,7 +138,7 @@ func (c *Case) check() (errs []error) {
 		}
 	}
 	if !c.IsCampaign {
-		if c.Rule != nil || c.Accept != nil || c.AnyAudience || c.Channels != nil || c.HasUnsupported || c.AnyUnsupported || c.MustContain != nil {
+		if c.Rule != nil || c.Accept != nil || c.AnyAudience || c.Channels != nil || c.HasUnsupported || c.AnyUnsupported || c.MustContain != nil || c.LimitedOffer != nil {
 			add("expects something of a brief that isn't a campaign")
 		}
 		return errs
@@ -154,6 +163,9 @@ func (c *Case) check() (errs []error) {
 	}
 	if len(c.Channels) == 0 {
 		add("needs channels")
+	}
+	if o := c.LimitedOffer; o != nil && (o.Offer == "" || len(o.Limit) == 0 || slices.Contains(c.MustContain, o.Offer)) {
+		add("limited_offer: needs an offer and its limit, and must_contain can't ask for the same offer")
 	}
 	if len(c.MustContain) == 0 {
 		add("needs something that the texts must contain, or an empty phrase would be right")

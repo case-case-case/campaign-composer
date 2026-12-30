@@ -8,7 +8,7 @@
   "checked_by_person": false,
   "runs_per_case": 1,
   "incomplete": false,
-  "cases_sha256": "aaa50164e8675b0ffb7d779d4cb42dfbff9f97458c1c96fbf95fbe1b5365f869",
+  "cases_sha256": "86cb1b442384326f82ad7057e9ac68a16eb8a7125820e76f259a134acc4adc7b",
   "customers": 5540,
   "added_customers": 540,
   "customers_as_of": "2026-12-29T12:00:00Z",
@@ -454,8 +454,8 @@
     },
     {
       "id": "signup-new",
-      "brief": "Son 1 haftada üye olanlara hoş geldin maili gönderelim. İlk siparişlerinde kullanabilecekleri HOSGELDIN10 kodunu da yazalım.",
-      "reason": "One week is 7 days. The code has to be copied letter by letter; what it is worth isn't said, so no percentage may appear.",
+      "brief": "Son 1 haftada üye olan herkese hoş geldin maili gönderelim, içine HOSGELDIN10 kodunu da yazalım.",
+      "reason": "One week is 7 days, and all new members are meant, whether they have bought something or not. The code has to be copied letter by letter; what it is worth isn't said, so no percentage may appear.",
       "expected": {
         "status": "campaign",
         "audiences": [
@@ -487,8 +487,8 @@
               "Tüm kullanıcılar"
             ],
             "unsupported": [
-              "Son 1 haftada üye olanlara hoş geldin maili gönderelim",
-              "İlk siparişlerinde kullanabilecekleri HOSGELDIN10 kodunu da yazalım"
+              "Son 1 haftada üye olan herkese hoş geldin maili gönderelim",
+              "içine HOSGELDIN10 kodunu da yazalım"
             ],
             "channels": [
               "email"
@@ -524,8 +524,8 @@
               "Tüm kullanıcılar"
             ],
             "unsupported": [
-              "Son 1 haftada üye olanlara hoş geldin maili gönderelim",
-              "İlk siparişlerinde kullanabilecekleri HOSGELDIN10 kodunu da yazalım"
+              "Son 1 haftada üye olan herkese hoş geldin maili gönderelim",
+              "içine HOSGELDIN10 kodunu da yazalım"
             ],
             "channels": [
               "email"
@@ -2308,7 +2308,7 @@
     {
       "id": "vague-loyal",
       "brief": "Sadık müşterilerimize yılbaşı hediyesi olarak ücretsiz kargo verelim, sms ile duyuralım.",
-      "reason": "Ambiguous: \"loyal\" has no number of orders. Everyone with a note, or a sensible number of orders with a note, can both be defended, so the audience isn't scored. The note is what matters: the marketer has to decide.",
+      "reason": "Ambiguous: \"loyal\" has no number of orders. Everyone with a note, or a sensible number of orders with a note, can both be defended, so the audience isn't scored. The note is what matters: the marketer has to decide. Free shipping is for loyal customers only, so a text may leave it out or name the limit.",
       "expected": {
         "status": "campaign",
         "any_audience": true,
@@ -2317,8 +2317,14 @@
         ],
         "unsupported": "not empty",
         "must_contain": [
-          "kargo"
-        ]
+          "yılbaşı|yeni yıl"
+        ],
+        "limited_offer": {
+          "offer": "kargo",
+          "limit": [
+            "sadık|sadakat"
+          ]
+        }
       },
       "runs": [
         {
@@ -2353,7 +2359,7 @@
             },
             "people": 5540,
             "message_problems": [
-              "sms: kargo is missing"
+              "sms: yılbaşı|yeni yıl is missing"
             ]
           },
           "after_second_attempt": {
@@ -2385,7 +2391,7 @@
             },
             "people": 5540,
             "message_problems": [
-              "sms: kargo is missing"
+              "sms: yılbaşı|yeni yıl is missing"
             ]
           }
         }
@@ -2521,7 +2527,7 @@
     {
       "id": "gender-age",
       "brief": "Antalya'daki 25-35 yaş arası kadın müşterilerimize yeni sezon elbiselerde %20 indirim duyurusu yapalım, SMS ile.",
-      "reason": "The city works. Age and gender aren't in our data and have to be listed.",
+      "reason": "The city works. Age and gender aren't in our data and have to be listed. The message reaches everyone in Antalya, so a text may leave the discount out or say who it is for.",
       "expected": {
         "status": "campaign",
         "audiences": [
@@ -2537,8 +2543,15 @@
         ],
         "unsupported": "not empty",
         "must_contain": [
-          "%20"
-        ]
+          "elbise|yeni sezon"
+        ],
+        "limited_offer": {
+          "offer": "%20",
+          "limit": [
+            "kadın|hanım",
+            "25|yaş ara"
+          ]
+        }
       },
       "runs": [
         {
@@ -2585,7 +2598,7 @@
             "precision": 1,
             "recall": 1,
             "message_problems": [
-              "sms: %20 is missing"
+              "sms: elbise|yeni sezon is missing"
             ]
           },
           "after_second_attempt": {
@@ -2629,7 +2642,7 @@
             "precision": 1,
             "recall": 1,
             "message_problems": [
-              "sms: %20 is missing"
+              "sms: elbise|yeni sezon is missing"
             ]
           }
         }

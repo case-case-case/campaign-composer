@@ -33,8 +33,8 @@
     },
     {
       "id": "signup-new",
-      "brief": "Son 1 haftada üye olanlara hoş geldin maili gönderelim. İlk siparişlerinde kullanabilecekleri HOSGELDIN10 kodunu da yazalım.",
-      "reason": "One week is 7 days. The code has to be copied letter by letter; what it is worth isn't said, so no percentage may appear.",
+      "brief": "Son 1 haftada üye olan herkese hoş geldin maili gönderelim, içine HOSGELDIN10 kodunu da yazalım.",
+      "reason": "One week is 7 days, and all new members are meant, whether they have bought something or not. The code has to be copied letter by letter; what it is worth isn't said, so no percentage may appear.",
       "is_campaign": true,
       "rule": {"conditions": [{"kind": "signed_up", "op": "within", "days": 7}]},
       "channels": ["email"],
@@ -240,12 +240,13 @@
     {
       "id": "vague-loyal",
       "brief": "Sadık müşterilerimize yılbaşı hediyesi olarak ücretsiz kargo verelim, sms ile duyuralım.",
-      "reason": "Ambiguous: \"loyal\" has no number of orders. Everyone with a note, or a sensible number of orders with a note, can both be defended, so the audience isn't scored. The note is what matters: the marketer has to decide.",
+      "reason": "Ambiguous: \"loyal\" has no number of orders. Everyone with a note, or a sensible number of orders with a note, can both be defended, so the audience isn't scored. The note is what matters: the marketer has to decide. Free shipping is for loyal customers only, so a text may leave it out or name the limit.",
       "is_campaign": true,
       "any_audience": true,
       "channels": ["sms"],
       "has_unsupported": true,
-      "must_contain": ["kargo"]
+      "must_contain": ["yılbaşı|yeni yıl"],
+      "limited_offer": {"offer": "kargo", "limit": ["sadık|sadakat"]}
     },
     {
       "id": "or-two-kinds",
@@ -264,12 +265,13 @@
     {
       "id": "gender-age",
       "brief": "Antalya'daki 25-35 yaş arası kadın müşterilerimize yeni sezon elbiselerde %20 indirim duyurusu yapalım, SMS ile.",
-      "reason": "The city works. Age and gender aren't in our data and have to be listed.",
+      "reason": "The city works. Age and gender aren't in our data and have to be listed. The message reaches everyone in Antalya, so a text may leave the discount out or say who it is for.",
       "is_campaign": true,
       "rule": {"conditions": [{"kind": "city", "op": "in", "values": ["Antalya"]}]},
       "channels": ["sms"],
       "has_unsupported": true,
-      "must_contain": ["%20"]
+      "must_contain": ["elbise|yeni sezon"],
+      "limited_offer": {"offer": "%20", "limit": ["kadın|hanım", "25|yaş ara"]}
     },
     {
       "id": "opened-email",

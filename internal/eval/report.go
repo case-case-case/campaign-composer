@@ -64,12 +64,13 @@ type CaseReport struct {
 
 // Expected is the expected answer of a case in words.
 type Expected struct {
-	Status      Status     `json:"status"`
-	Audiences   []Audience `json:"audiences,omitempty"` // any of them is right
-	AnyAudience bool       `json:"any_audience,omitempty"`
-	Channels    []string   `json:"channels,omitempty"`
-	Unsupported string     `json:"unsupported,omitempty"`
-	MustContain []string   `json:"must_contain,omitempty"`
+	Status       Status        `json:"status"`
+	Audiences    []Audience    `json:"audiences,omitempty"` // any of them is right
+	AnyAudience  bool          `json:"any_audience,omitempty"`
+	Channels     []string      `json:"channels,omitempty"`
+	Unsupported  string        `json:"unsupported,omitempty"`
+	MustContain  []string      `json:"must_contain,omitempty"`
+	LimitedOffer *LimitedOffer `json:"limited_offer,omitempty"`
 }
 
 // Audience is a rule in words, and how many people it selects.

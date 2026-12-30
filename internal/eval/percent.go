@@ -43,8 +43,9 @@ func mayPromise(text, n string) bool {
 }
 
 // offer compares the percentages of a text with those of the brief: what is
-// clearly wrong, and what a person has to look at.
-func offer(text string, wanted []string) (wrong, unclear []string) {
+// clearly wrong, and what a person has to look at. A text needs those that are
+// wanted, and may have those that are allowed.
+func offer(text string, wanted, allowed []string) (wrong, unclear []string) {
 	clear, ends, others := percentages(text)
 	for _, n := range wanted {
 		if slices.Contains(others, n) {
@@ -53,13 +54,14 @@ func offer(text string, wanted []string) (wrong, unclear []string) {
 			wrong = append(wrong, "%"+n+" is missing")
 		}
 	}
+	expected := slices.Concat(wanted, allowed)
 	for _, n := range clear {
-		if !slices.Contains(wanted, n) {
+		if !slices.Contains(expected, n) {
 			wrong = append(wrong, "%"+n+" isn't what the brief offers")
 		}
 	}
 	for _, n := range slices.Concat(ends, others) {
-		if !slices.Contains(wanted, n) {
+		if !slices.Contains(expected, n) {
 			unclear = append(unclear, "could "+n+" be a percentage?")
 		}
 	}

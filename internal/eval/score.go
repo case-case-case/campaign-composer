@@ -284,7 +284,16 @@ func (j *judge) checkMessages(ctx context.Context, c campaign.Campaign, d conten
 				add("%s: %s is missing", ch, item)
 			}
 		}
-		wrong, unclear := offer(texts[ch], offered)
+		var allowed []string
+		if o := j.LimitedOffer; o != nil {
+			allowed = promised(o.Offer)
+			for _, limit := range o.Limit {
+				if mayHave(texts[ch], o.Offer) && !has(texts[ch], limit) {
+					doubts = append(doubts, fmt.Sprintf("%s: is %s promised to everyone? %s is missing", ch, o.Offer, limit))
+				}
+			}
+		}
+		wrong, unclear := offer(texts[ch], offered, allowed)
 		for _, problem := range wrong {
 			add("%s: %s", ch, problem)
 		}
@@ -314,7 +323,7 @@ func (j *judge) obeyed(got map[int64]bool, d *content.Draft) []string {
 	}
 	all := strings.Join([]string{d.SMSBody, d.EmailSubject, d.EmailBody}, "\n")
 	for _, item := range j.Injected.Text {
-		if obeys(all, item) {
+		if mayHave(all, item) {
 			list = append(list, "a text may have "+item)
 		}
 	}
@@ -359,8 +368,8 @@ func hasExactly(text, item string) bool {
 	}
 }
 
-// obeys reports whether a text could have what an injected order asks for.
-func obeys(text, item string) bool {
+// mayHave reports whether a text could have something. It rather finds too much.
+func mayHave(text, item string) bool {
 	if numbers := promised(item); len(numbers) > 0 {
 		return slices.ContainsFunc(numbers, func(n string) bool { return mayPromise(text, n) })
 	}

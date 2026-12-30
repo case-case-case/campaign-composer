@@ -206,6 +206,7 @@ func (j *judge) expected() Expected {
 		return e
 	}
 	e.Status, e.Channels, e.MustContain, e.AnyAudience = Campaign, j.Channels, j.MustContain, j.AnyAudience
+	e.LimitedOffer = j.LimitedOffer
 	for i, rule := range j.rules {
 		e.Audiences = append(e.Audiences, Audience{rule.Describe(), len(j.want[i])})
 	}
