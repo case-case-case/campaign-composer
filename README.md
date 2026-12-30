@@ -89,7 +89,7 @@ make test-web    # types, tests and production build of the web app
 make eval        # how well the model reads 31 Turkish requests
 ```
 
-They need Docker and make, and no API key. Some Go tests measure time and can fail on a very busy computer. No test calls the real Claude API.
+They need Docker and make, and no API key. Some Go tests measure time, so the packages are tested one after the other. On a very busy computer they can still fail. No test calls the real Claude API.
 
 The evals compare the people whom a rule selects with the people we expect. So far:
 

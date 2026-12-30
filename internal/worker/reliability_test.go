@@ -3,6 +3,7 @@ package worker
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
@@ -40,8 +41,9 @@ const (
 	// Docker Desktop sometimes sets the clock of its containers back a little.
 	clockStep = 100 * time.Millisecond
 	// onItsWay is how long after a pause began a request that had already
-	// passed the last check may still arrive.
-	onItsWay = 200 * time.Millisecond
+	// passed the last check may still arrive. 536 ms were seen on a busy machine.
+	// The scripted pauses are much longer, so that most of each one is checked.
+	onItsWay = time.Second
 )
 
 // stack is what the workers of one test share.
@@ -409,10 +411,11 @@ func TestStalledWorkerDoesNotBurst(t *testing.T) {
 func TestThrottlePausesChannel(t *testing.T) {
 	t.Parallel()
 	const each = 150
+	const pause = 3 * time.Second // less than MaxWait, so the workers wait with slots
 	s := newStack(t, mockprovider.Config{Limit: 1000})
 	testdb.Campaign(t, s.pool, channel.SMS, each)
 	testdb.Campaign(t, s.pool, channel.Email, each)
-	s.provider.Script("sms", append(times("ok", 20), "429:1")...)
+	s.provider.Script("sms", append(times("ok", 20), throttle(pause))...)
 	for range 4 {
 		w := s.worker()
 		start(t, w, channel.SMS)
@@ -423,8 +426,8 @@ func TestThrottlePausesChannel(t *testing.T) {
 	s.allSent(t, 2*each)
 	s.audit(t)
 	refused, until := s.pauseAfter429(t)
-	if lasted := until.Sub(refused.At); lasted < time.Second-clockStep {
-		t.Errorf("the pause ended %s after the 429, want at least 1s", lasted)
+	if lasted := until.Sub(refused.At); lasted < pause-clockStep {
+		t.Errorf("the pause ended %s after the 429, want at least %s", lasted, pause)
 	}
 	from := refused.At.Add(onItsWay)
 	if n := between(s.requests(channel.SMS), from, until.Add(-clockStep)); n != 0 {
@@ -474,6 +477,11 @@ func TestChannelsAreIndependent(t *testing.T) {
 
 func times(fault string, n int) []string {
 	return strings.Split(strings.Repeat(fault+" ", n-1)+fault, " ")
+}
+
+// throttle is the fault of a 429 that asks for a pause of whole seconds.
+func throttle(pause time.Duration) string {
+	return fmt.Sprintf("429:%d", pause/time.Second)
 }
 
 func between(log []mockprovider.Entry, from, until time.Time) (n int) {
@@ -527,9 +535,12 @@ func (s *stack) pauseAfter429(t *testing.T) (refused mockprovider.Entry, until t
 func TestLongPauseRecovers(t *testing.T) {
 	t.Parallel()
 	const messages, workers = 150, 4
+	// Sending takes two quick answers of the database, so a busy machine can need
+	// seconds to resume. Waiting for a second pause would still be too late.
+	const pause, resume = 6 * time.Second, 5 * time.Second
 	s := newStack(t, mockprovider.Config{Limit: 1000})
 	testdb.Campaign(t, s.pool, channel.SMS, messages)
-	s.provider.Script("sms", append(times("ok", 20), "429:2")...)
+	s.provider.Script("sms", append(times("ok", 20), throttle(pause))...)
 	for range workers {
 		w := s.worker()
 		w.Limiter.MaxWait = 200 * time.Millisecond
@@ -544,8 +555,8 @@ func TestLongPauseRecovers(t *testing.T) {
 	if n := between(s.requests(channel.SMS), from, until.Add(-clockStep)); n != 0 {
 		t.Errorf("%d requests during the pause", n)
 	}
-	if after := s.firstAfter(t, channel.SMS, from).Sub(refused.At); after > 3*time.Second {
-		t.Errorf("sending resumed %s after the pause of 2s began, want at most 3s", after)
+	if after := s.firstAfter(t, channel.SMS, from).Sub(refused.At); after > pause+resume {
+		t.Errorf("sending resumed %s after the pause of %s began, want at most %s", after, pause, pause+resume)
 	}
 	// Each worker may find out once or twice that the channel is paused.
 	if n := s.spy.count(claimSQL, from, until); n > 3*workers {

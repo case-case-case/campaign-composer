@@ -126,7 +126,9 @@ func TestConnectionStaysOpenBetweenRequests(t *testing.T) {
 // slow is a model that thinks for longer than the limits of the server.
 type slow struct{ llm.Mock }
 
-const thinking = 500 * time.Millisecond
+// The limits are a fifth of it. An ordinary answer has to fit into them, also on a
+// busy machine.
+const thinking = 3 * time.Second
 
 func (s *slow) ProposeSegment(ctx context.Context, r llm.SegmentRequest) ([]byte, error) {
 	select {
@@ -168,7 +170,7 @@ func TestStreamsOutliveTheLimits(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer res.Body.Close()
-	timer := time.AfterFunc(3*thinking, func() {
+	timer := time.AfterFunc(thinking, func() {
 		_, _ = pool.Exec(context.Background(), `UPDATE messages SET state = 'sent'`)
 	})
 	defer timer.Stop()
