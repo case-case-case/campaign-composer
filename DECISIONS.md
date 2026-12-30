@@ -134,15 +134,15 @@ The data can change after the review. Someone with a longer name may have joined
 
 ## 13. A brief becomes a draft in two model calls, with one second attempt each
 
-**Decision:** `internal/generate` asks the model for the audience first. It checks and saves the answer, and only then asks for the text. If an answer fails our checks, the model gets one more attempt with a list of what was wrong. An audience that is still invalid is not saved. Text that can be read but still has problems is saved, and the marketer has to correct it before the approval, or confirm it if the problem is a link that the brief doesn't have.
+**Decision:** `internal/generate` asks the model for the audience first. It checks and saves the answer, and only then asks for the text. If an answer fails, the model gets one more attempt with a list of the errors. An audience that is still invalid is not saved. Text that can be read but still has problems is saved, and the marketer has to correct it before the approval. A link that isn't in the brief only has to be confirmed.
 
 **Alternatives:** one call for everything; as many attempts as it takes; correct a bad answer in our own code.
 
-**Why:** the text is written for the audience that our code has accepted. If the second call fails, the audience is kept. Stopping after one more attempt limits the wait and the cost. Changing a bad rule ourselves would mean guessing who should get a message.
+**Why:** the text is written for the audience that our code has accepted. If the second call fails, the audience is kept. Stopping after two attempts limits the wait and the cost. Changing a bad rule ourselves would mean guessing who should get a message.
 
-An example of a second attempt: an SMS has 170 characters for the longest name. The model is told "up to 170 characters long, the limit is 160". It isn't told the name, because it must never get customer data.
+An example: an SMS has 170 characters for the longest name. The model is told "up to 170 characters long, the limit is 160", but not the name, because it must never get customer data.
 
-**Cost:** two calls take longer than one, and one brief can cost four. Two generations of the same draft at the same time are both paid for, and only one is saved. If the marketer changes a condition later, the text stays as it is, although it was written for the earlier audience. The page doesn't point that out.
+**Cost:** two calls take longer than one, and one brief can cost four. Two generations of a draft at the same time are both paid for, and only one is saved. If the marketer changes or removes a condition later, the text stays. The page says that it was written for the earlier audience, until it is edited or written anew, or the page is reloaded. This doesn't block the approval.
 
 ## 14. The text is shown while it is written, and checked afterwards
 
@@ -254,13 +254,13 @@ An example shows why that isn't enough. A website lets its own name, `evil.examp
 
 ## 23. The browser never decides whether a message is valid
 
-**Decision:** the web app saves what the marketer types, 600 ms after the last change, and shows what the server answers: problems, confirmations, counts, the length of each text, the number of SMS and the texts of the sample recipients. It has no rules of its own for lengths, variables, links or conditions. While a save is on its way it says that the numbers are being updated. An approval first saves and waits for the answer.
+**Decision:** the web app saves what the marketer types, 600 ms after the last change, and shows what the server answers: problems, confirmations, counts, the length of each text, the number of SMS and the texts of the sample recipients. It has no rules of its own for lengths, variables, links or conditions. While it saves, it says so. An approval first saves and waits for the answer.
 
 **Alternatives:** check the text in the browser too, for an answer at every key; check it only in the browser, and again in the approval.
 
 **Why:** the length limit is about the longest text of a real person in the audience. The browser doesn't have those people and shouldn't get them. The same rules in two languages would drift apart, and the marketer would see "ready" for something that the approval then refuses. With one place that decides, the page shows what the approval checks.
 
-**Cost:** the answer comes about a second after typing instead of at once, and every pause costs a review of the whole audience. Without a connection nothing is checked; the page keeps the text and says that it isn't saved. One hint repeats a limit of the server, 1 to 365 days, because its message for a wrong condition doesn't say which value is wrong.
+**Cost:** the answer comes about a second after typing instead of at once, and every pause costs a review of the whole audience. Without a connection nothing is checked; the page keeps the text and says that it isn't saved. One hint repeats rules of the server, at least one city and 1 to 365 days, because its message for a wrong condition doesn't say which value is wrong.
 
 The page does decide when to ask: it blocks the approval while something isn't saved, and it keeps the last channel on.
 
@@ -282,7 +282,7 @@ The page does decide when to ask: it blocks the approval while something isn't s
 
 - A value that the server had before, or that we have typed or sent, is ours. What is typed stays on the screen, and is saved.
 - Any other value is somebody else's. The screen takes it, and a notice shows what was typed there.
-- Another brief or an approval ends the editing of the old draft. What was typed and isn't part of the new state goes into the notice.
+- Another brief or an approval ends the editing of the old draft. Typed text that isn't in the new state goes into the notice.
 
 One function decides this, `web/src/compare.ts`. Its test goes through every combination for one part.
 
@@ -290,7 +290,7 @@ One function decides this, `web/src/compare.ts`. Its test goes through every com
 
 **Why:** an example. We turn the email off, and the save gets no answer. It never arrived, but somebody else has turned the email off and changed the SMS. The first version looked at the whole campaign, found our change in it, and showed our old SMS as saved. Compared part by part, the new SMS is a value that we don't know, so it is theirs.
 
-**Cost:** a text that is typed here can end up next to an audience that somebody else has just changed. The page says so, and the marketer has to look. A lost change to the audience or the channels is only named, not shown.
+**Cost:** a text that is typed here can end up next to an audience that somebody else has just changed. The page says so. A lost change to the audience or the channels is only named, not shown.
 
 ## 26. Claude Opus 5.6 with medium effort, for about 5 cents a brief
 

@@ -56,10 +56,10 @@ Web app:
 
 - `web/embed.go`: embeds `web/dist`, which holds only `.gitkeep` until the image builds the web app
 - `web/src/main.ts`, `App.vue`, `router.ts`: start, frame and addresses; `pages/` has one file for each address, `components/` their parts
-- `web/src/api.ts`: every request and its types; `sse.ts` reads the event stream of a POST
+- `web/src/api.ts`: every request and its types, and the lists of channels and texts; `sse.ts` reads the event stream of a POST
 - `web/src/composables`: `useDraft` (one campaign: what is on the screen, saving, conflicts), `useGenerate` (a generation and its steps), `useApproval` (what blocks the approval, confirmations), `useLeaving` (nothing typed is lost with the page), `useQuestion` (asks before something is lost), `useTracking` (the live totals and the state of the connection), `useProgress` (which pauses to show, and what a screen reader hears), `useRecipients` (a page of the recipient list, consent), `useMeta` (what the server says about itself)
 - `web/src/compare.ts`: what a loaded campaign changes on the page of a draft; `same.ts`: whether the server would store the same for two values
-- `web/src/trackingWords.ts`: every Turkish word for states, pauses and reasons on the tracking page; `format.ts`: numbers and times in Turkish
+- `web/src/names.ts`: the Turkish names of the channels and texts; `trackingWords.ts`: every Turkish word for states, pauses and reasons on the tracking page; `format.ts`: numbers and times in Turkish
 - `web/src/goTo.ts`, `keepFocus.ts`: move the focus to a field, and keep it when an element goes away; `justCreated.ts`: lets the page of a new campaign start to generate
 - `web/src/styles.css`: all colours, sizes and shared classes
 - `web/src/testing`: a stand-in for the server at the level of `fetch` and `EventSource`, and sample campaigns
