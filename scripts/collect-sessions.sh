@@ -9,11 +9,15 @@ if ! command -v python3 >/dev/null 2>&1 ||
 	exit 1
 fi
 here=$(cd "$(dirname "$0")" && pwd) || exit 1
-exec python3 -I - "$here" "$@" <<'PY'
+# Worker processes import the program, so it goes into a file of its own, in a
+# folder that only this user can read. The program removes it when it ends.
+code=$(mktemp -d "${TMPDIR:-/tmp}/collect-code.XXXXXX") || exit 1
+cat >"$code/collect_sessions.py" <<'PY' || { rm -f "$code/collect_sessions.py"; rmdir "$code"; exit 1; }
 import base64, bisect, html, json, os, re, shutil, signal, subprocess, sys, tempfile, unicodedata
 import urllib.parse
+import multiprocessing, multiprocessing.connection
 
-USAGE = "usage: collect-sessions.sh [-f] [-m <word file>] -o <output folder> <session folder>..."
+USAGE = "usage: collect-sessions.sh [-f] [-w] [-m <word file>] -o <output folder> <session folder>..."
 LIMIT = 95 * 1000 * 1000
 MASKS = ("home", "user", "email", "key", "masked")
 
@@ -347,10 +351,18 @@ JSON_ESCAPE = re.compile(r'\\(?:u[0-9a-fA-F]{4}|.)|"')
 ESCAPE = re.compile(
     r"""\x1b\[[0-?]*[ -/]*[@-~]|\[\d{1,3}(?:;\d{1,3}){0,8}[mK]|\[K"""  # colour codes, with or without ESC
     r"""|(?:\\3[0-7]{2}(?:\\2[0-7]{2})+)|\\x[c-fC-F][0-9a-fA-F](?:\\x[89abAB][0-9a-fA-F])+"""  # UTF-8 bytes
-    r"""|\\(?:u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2}|["'\\/bfnrt])"""
+    r"""|\\(?:u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2}|[0-3][0-7]{2}|["'\\/bfnrt])"""
     r"|%[c-fC-F][0-9a-fA-F](?:%[89abAB][0-9a-fA-F])+|%[0-9a-fA-F]{2}"
     r"|&(?:#\d{1,6}|#x[0-9a-fA-F]{1,5}|amp|lt|gt|quot|apos);")
 SHORT = {"b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t"}
+
+
+def from_bytes(raw):
+    """Bytes written as escapes are UTF-8, or else Latin-1."""
+    try:
+        return raw.decode("utf-8")
+    except UnicodeError:
+        return raw.decode("latin-1")
 
 
 def unescape(token):
@@ -358,11 +370,13 @@ def unescape(token):
         return ""
     if token[0] == "\\" and len(token) > 6 and token[1] != "u":
         codes = re.findall(r"\\(?:x([0-9a-fA-F]{2})|([0-7]{3}))", token)
-        return bytes(int(h, 16) if h else int(o, 8) for h, o in codes).decode("utf-8", "replace")
+        return from_bytes(bytes(int(h, 16) if h else int(o, 8) for h, o in codes))
     if token[0] == "%":
         return bytes.fromhex(token.replace("%", "")).decode("utf-8", "replace")
     if token[0] == "&":
         return html.unescape(token)
+    if token[1] in "0123":
+        return chr(int(token[1:], 8))
     if len(token) > 2:
         return chr(int(token[2:], 16))
     return SHORT.get(token[1], token[1])
@@ -458,16 +472,22 @@ def loosen(text):
 
     def octets(m):
         codes = re.findall(r"\\(?:x([0-9a-fA-F]{2})|([0-7]{3}))", m.group())
-        return bytes(int(h, 16) if h else int(o, 8) & 255 for h, o in codes).decode("utf-8", "replace")
+        data = bytes(int(h, 16) if h else int(o, 8) & 255 for h, o in codes)
+        try:
+            return data.decode("utf-8")
+        except UnicodeError:
+            return data.decode("latin-1")
 
     text = re.sub(r"(?:\\[23][0-7]{2}|\\x[89a-fA-F][0-9a-fA-F]){2,}", octets, text)
 
     def one(m):
         if m.group(1) or m.group(2):
             return chr(int(m.group(1) or m.group(2), 16))
+        if m.group(4):
+            return chr(int(m.group(4), 8))
         return {"b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t"}.get(m.group(3), m.group(3))
 
-    text = re.sub(r"""\\(?:u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2})|(["'\\/bfnrt]))""", one, text)
+    text = re.sub(r"""\\(?:u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2})|(["'\\/bfnrt])|([0-3][0-7]{2}))""", one, text)
     return html.unescape(urllib.parse.unquote(text))
 
 
@@ -497,16 +517,16 @@ class Pairs(list):
 
 def strings(value):
     """Every (key it stands under, string) of a parsed line, keys included."""
-    todo = [("", value)]
+    todo = [("", value)]  # a stack, filled backwards: strings come in the order of the line
     while todo:
         key, value = todo.pop()
         if isinstance(value, Pairs):
             media = any(p in value for p in (("type", "base64"), ("type", "redacted_thinking")))
-            for k, v in value:
-                todo.append(("", k))
+            for k, v in reversed(value):
                 todo.append(("signature" if media and k == "data" else k, v))
+                todo.append(("", k))
         elif isinstance(value, list):
-            todo += [(key, v) for v in value]
+            todo += [(key, v) for v in reversed(value)]
         elif isinstance(value, str):
             yield key, value
 
@@ -648,7 +668,7 @@ class Check:
 
     def versions(self, text):
         """The string as it is and with each layer of escaping taken off."""
-        text = re.sub(r"\[(?:%s)\]" % "|".join(MASKS), "\0", text)
+        text = re.sub(r"\[(?:%s)\]" % "|".join(MASKS + ("withheld",)), "\0", text)
         for _ in range(7):
             yield text
             new = loosen(text)
@@ -666,12 +686,22 @@ class Check:
                 if coded in version:
                     yield "base64 of a name or email"
 
+    def fault(self, key, text, marked):
+        """What is wrong with one string, or None."""
+        for kind in self.look(text):
+            return kind + " left"
+        if re.search("(?i)secret_?access_?key|session_?token", key) and re.fullmatch("[A-Za-z0-9/+=]{30,}", text):
+            return "AWS secret left"
+        if marked and key != "signature" and any(name_like(v) for v in self.versions(text)):
+            return "lines of a private key left"
+        return None
+
     def line(self, line, source):
         """Returns what is wrong with a line of a log (or None), and what to doubt."""
         if not line.strip():
             return None, []
         try:
-            value = json.loads(line, object_pairs_hook=lambda p: Pairs(p))
+            value = json.loads(line, object_pairs_hook=Pairs)
         except (ValueError, RecursionError):
             return "not valid JSON", []
         for kind in self.look(line, patterns=False):
@@ -680,15 +710,23 @@ class Check:
         marked = "PRIVATE KEY" in source
         found = set()
         for key, text in strings(value):
-            for kind in self.look(text):
-                return kind + " left", []
-            if re.search("(?i)secret_?access_?key|session_?token", key) and re.fullmatch("[A-Za-z0-9/+=]{30,}", text):
-                return "AWS secret left", []
+            wrong = self.fault(key, text, marked)
+            if wrong:
+                return wrong, []
             for version in self.versions(text):
-                if marked and key != "signature" and name_like(version):
-                    return "lines of a private key left", []
                 found.update(doubts(key, version))
         return None, sorted(found)
+
+    def holders(self, line, source):
+        """Where the strings of a line stand that are wrong by themselves."""
+        try:
+            value = json.loads(line, object_pairs_hook=Pairs)
+        except (ValueError, RecursionError):
+            return []
+        marked = "PRIVATE KEY" in source
+        tokens = [m.span() for m in TOKEN.finditer(line) if m.group()[0] == '"']
+        return [(a, b) for (a, b), (key, text) in zip(tokens, strings(value))
+                if any(self.look(line[a + 1:b - 1], patterns=False)) or self.fault(key, text, marked)]
 
 
 # ------------------------------------------------------------------- the run
@@ -786,6 +824,7 @@ def swap_in(staging, written, out):
                 shutil.copyfile(os.path.join(staging, target), final)
             except OSError as e:
                 raise OSError(e.errno, e.strerror, os.path.join(out, target))
+        alive()
         if os.path.lexists(out):
             os.rename(out, old)
         try:
@@ -798,8 +837,217 @@ def swap_in(staging, written, out):
         shutil.rmtree(work, ignore_errors=True)
 
 
+STATE = {}
+
+
+def alive():
+    """Stops here if a signal asked for it. Raising from the signal handler itself
+    could strike while a worker is being started, and hang or leave files behind."""
+    if STATE.get("stopped"):
+        raise KeyboardInterrupt
+
+
+def setup(who, words, skip):
+    """Builds what masking and checking need, once in each process."""
+    STATE["rules"] = {"terms": [t for t in terms(who, words) if skip not in (t.kind, t.label)],
+                      "homes": [] if skip == "home" else list(home_patterns(who["homes"])),
+                      "cut": list(cut_off(who["users"])),
+                      "skip": skip}
+    STATE["check"] = Check(who, words)
+
+
+def start_worker(*config):
+    # the parent answers an interruption and ends the workers itself
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    STATE["worker"] = True
+    setup(*config)
+
+
+def name_of(path):
+    return "/".join(mask(part, STATE["rules"], False)[0] for part in path.split(os.sep))
+
+
+def write_lines(path, lines, ended):
+    with open(path, "wb") as f:
+        f.write(("\n".join(lines) + ("\n" if ended else "")).encode("utf-8", "surrogateescape"))
+
+
+def mask_file(path, staged, target):
+    die = os.environ.get("COLLECT_SESSIONS_TEST_DIE")
+    if die and die in path and STATE.get("worker"):
+        os._exit(3)  # lets the test see a worker vanish
+    lines, ended = read_lines(path)
+    new, counts = [], dict.fromkeys(MASKS, 0)
+    for number, line in enumerate(lines, 1):
+        alive()
+        if not parses(line):
+            raise Stop("%s line %d of the input is not valid JSON" % (name_of(target), number))
+        text, labels = mask(line, STATE["rules"], True)
+        new.append(text)
+        for label in labels:
+            counts[label] += 1
+    os.makedirs(os.path.dirname(staged), exist_ok=True)
+    write_lines(staged, new, ended)
+    return len(lines), counts
+
+
+def check_lines(lines, sources):
+    wrong, suspicions = [], []
+    for number, line in enumerate(lines, 1):
+        alive()
+        fault, doubtful = STATE["check"].line(line, sources[number - 1] if number <= len(sources) else line)
+        if fault:
+            wrong.append((number, fault))
+        suspicions += [(number, kind) for kind in doubtful]
+    return wrong, suspicions
+
+
+def check_file(index, path, rel, expected, origin, withhold):
+    """Reads one file of the result again. `expected` is None for an earlier export."""
+    problems, withheld = [], []
+    shown_name = name_of(rel)
+    for kind in STATE["check"].look(rel, patterns=False):
+        shown_name = "file %d" % index  # its name must not be printed
+        problems.append("%s: %s in the file name" % (shown_name, kind))
+        break
+    if os.path.getsize(path) > LIMIT:
+        return problems + [shown_name + ": over 95 MB"], [], [], False
+    lines, ended = read_lines(path)
+    if expected is not None and len(lines) != expected:
+        problems.append(shown_name + ": the number of lines changed")
+    sources = read_lines(origin)[0] if expected is not None else lines
+    wrong, suspicions = check_lines(lines, sources)
+    if wrong and withhold and expected is not None:
+        for number, _ in wrong:
+            line = lines[number - 1]
+            spans = STATE["check"].holders(line, sources[number - 1] if number <= len(sources) else line)
+            for a, b in reversed(spans):
+                line = line[:a] + '"[withheld]"' + line[b:]
+            if spans:
+                lines[number - 1] = line
+                withheld.append((shown_name, number, len(spans)))
+        write_lines(path, lines, ended)
+        wrong, suspicions = check_lines(read_lines(path)[0], sources)  # the complete check, again
+    problems += ["%s line %d: %s" % (shown_name, n, fault) for n, fault in wrong]
+    return (problems, ["%s line %d: %s" % (shown_name, n, kind) for n, kind in suspicions], withheld,
+            bool(wrong) and expected is not None)
+
+
+def guarded(work, *args):
+    """Runs a task; a failure comes back as data, so that no message of a worker is printed."""
+    try:
+        return "done", work(*args)
+    except Stop as e:
+        return "stop", str(e)
+    except OSError as e:
+        return "os", (e.errno, e.strerror, e.filename)
+    except Exception as e:
+        where = e.__traceback__
+        while where.tb_next:
+            where = where.tb_next
+        return "bug", "%s at script line %d" % (type(e).__name__, where.tb_lineno)
+
+
+def jobs(files):
+    try:
+        cores = len(os.sched_getaffinity(0))
+    except AttributeError:
+        cores = os.cpu_count() or 1
+    asked = os.environ.get("COLLECT_SESSIONS_JOBS", "")
+    return max(1, min(int(asked) if asked.isdigit() else cores, files))
+
+
+def serve(pipe, config):
+    """A worker process: takes tasks from its pipe until it is told to end."""
+    try:
+        start_worker(*config)
+        for task in iter(pipe.recv, None):
+            pipe.send(guarded(*task))
+    except BaseException:  # a traceback could quote a log; the parent sees the pipe close
+        os._exit(1)
+
+
+class Workers:
+    """Runs one task per file on several cores and gives the results in order."""
+
+    def __init__(self, count, config):
+        self.children = {}  # pipe -> process
+        self.count, self.config = count if count > 1 else 0, config
+
+    def __enter__(self):
+        context = multiprocessing.get_context("spawn")
+        try:
+            for _ in range(self.count):
+                alive()
+                mine, theirs = context.Pipe()
+                child = context.Process(target=serve, args=(theirs, self.config), daemon=True)
+                # a child inherits this, so Ctrl-C never reaches one that is still starting
+                before = signal.pthread_sigmask(signal.SIG_BLOCK, (signal.SIGINT, signal.SIGHUP))
+                try:
+                    child.start()
+                    self.children[mine] = child
+                finally:
+                    signal.pthread_sigmask(signal.SIG_SETMASK, before)
+                    theirs.close()
+        except BaseException:
+            self.__exit__(*sys.exc_info())
+            raise
+        return self
+
+    def __exit__(self, kind, *_):
+        for pipe, child in self.children.items():
+            if kind:  # nothing may go on writing while the folders are removed
+                child.kill()
+                continue
+            try:
+                pipe.send(None)
+            except OSError:  # it is gone already, its work done
+                pass
+        for pipe, child in self.children.items():
+            child.join()
+            pipe.close()
+        self.children = {}
+
+    def each(self, work, tasks, sizes):
+        if not self.children:
+            for task in tasks:
+                alive()
+                yield self.result(guarded(work, *task))
+            return
+        waiting = sorted(range(len(tasks)), key=lambda i: sizes[i])  # popped from the end: the largest first
+        idle, busy, answers = list(self.children), {}, {}
+        try:
+            for wanted in range(len(tasks)):
+                while wanted not in answers:
+                    alive()
+                    while waiting and idle:
+                        pipe = idle.pop()
+                        busy[pipe] = waiting.pop()
+                        pipe.send((work,) + tuple(tasks[busy[pipe]]))
+                    for pipe in multiprocessing.connection.wait(list(busy), timeout=0.2):
+                        answers[busy.pop(pipe)] = pipe.recv()
+                        idle.append(pipe)
+                yield self.result(answers.pop(wanted))
+        except (EOFError, OSError) as e:
+            if isinstance(e, OSError) and e.filename:
+                raise
+            raise Stop("a worker process ended unexpectedly; nothing was written")
+
+    @staticmethod
+    def result(answer):
+        status, value = answer
+        if status == "stop":
+            raise Stop(value)
+        if status == "os":
+            raise OSError(*value)
+        if status == "bug":
+            raise Stop("failed (%s)" % value)
+        return value
+
+
 def arguments(args):
-    out, words, force, folders = None, None, False, []
+    out, words, force, withhold, folders = None, None, False, False, []
     while args:
         arg = args.pop(0)
         if arg in ("-o", "-m") and args:
@@ -809,6 +1057,8 @@ def arguments(args):
                 words = args.pop(0)
         elif arg == "-f":
             force = True
+        elif arg == "-w":
+            withhold = True
         elif arg == "--":
             folders, args = folders + args, []
         elif arg.startswith("-"):
@@ -817,11 +1067,11 @@ def arguments(args):
             folders.append(arg)
     if not out or not folders:
         raise Stop(USAGE)
-    return out, words, force, folders
+    return out, words, force, withhold, folders
 
 
 def run(script_dir, args, shown):
-    out, word_file, force, folders = arguments(args)
+    out, word_file, force, withhold, folders = arguments(args)
     words = read_words(word_file) if word_file else []
     if word_file:
         print("extra words: %d" % len(words))
@@ -829,15 +1079,8 @@ def run(script_dir, args, shown):
     skip = os.environ.get("COLLECT_SESSIONS_TEST_SKIP", "")  # lets the test prove the check
     if skip:
         print("!!! COLLECT_SESSIONS_TEST_SKIP=%s: masking is partly switched off. DO NOT PUBLISH this output. !!!" % skip)
-    rules = {"terms": [t for t in terms(who, words) if skip not in (t.kind, t.label)],
-             "homes": [] if skip == "home" else list(home_patterns(who["homes"])),
-             "cut": list(cut_off(who["users"])),
-             "skip": skip}
-    check = Check(who, words)
-
-    def name_of(path):
-        return "/".join(mask(part, rules, False)[0] for part in path.split(os.sep))
-
+    config = (who, words, skip)
+    setup(*config)
     shown.append(name_of)
     if not who["emails"]:
         print("note: git has no private email address configured")
@@ -881,56 +1124,44 @@ def run(script_dir, args, shown):
 
     counts, total = dict.fromkeys(MASKS, 0), 0
     with tempfile.TemporaryDirectory(prefix="collect-sessions-") as staging:
-        written, origins = {}, {}
-        for path, target in plan:
-            lines, ended = read_lines(path)
-            new = []
-            for number, line in enumerate(lines, 1):
-                if not parses(line):
-                    raise Stop("%s line %d of the input is not valid JSON" % (name_of(target), number))
-                text, labels = mask(line, rules, True)
-                new.append(text)
-                for label in labels:
-                    counts[label] += 1
-            staged = os.path.join(staging, target)
-            os.makedirs(os.path.dirname(staged), exist_ok=True)
-            with open(staged, "wb") as f:
-                f.write(("\n".join(new) + ("\n" if ended else "")).encode("utf-8", "surrogateescape"))
-            written[target], origins[target] = len(lines), path
-            total += len(lines)
+        written, origins, problems, suspicions, withheld, fixable = {}, {}, [], [], [], False
+        with Workers(jobs(len(plan)), config) as workers:
+            tasks = [(path, os.path.join(staging, target), target) for path, target in plan]
+            sizes = [os.path.getsize(path) for path, _ in plan]
+            for (path, target), (lines, found) in zip(plan, workers.each(mask_file, tasks, sizes)):
+                written[target], origins[target] = lines, path
+                total += lines
+                for label in MASKS:
+                    counts[label] += found[label]
 
-        # Read everything again from disk, with what was in the folder before.
-        problems, suspicions = [], []
-        kept = [(os.path.join(out, rel), rel, None) for rel in old if rel not in written]
-        every = [(os.path.join(staging, t), t, n) for t, n in written.items()] + kept
-        for index, (path, rel, expected) in enumerate(every, 1):
-            shown_name = name_of(rel)
-            for kind in check.look(rel, patterns=False):
-                shown_name = "file %d" % index  # its name must not be printed
-                problems.append("%s: %s in the file name" % (shown_name, kind))
-                break
-            if os.path.getsize(path) > LIMIT:
-                problems.append(shown_name + ": over 95 MB")
-                continue
-            lines = read_lines(path)[0]
-            if expected is not None and len(lines) != expected:
-                problems.append(shown_name + ": the number of lines changed")
-            sources = read_lines(origins[rel])[0] if expected is not None else lines
-            for number, line in enumerate(lines, 1):
-                wrong, doubtful = check.line(line, sources[number - 1] if number <= len(sources) else line)
-                suspicions += ["%s line %d: %s" % (shown_name, number, kind) for kind in doubtful]
-                if wrong:
-                    problems.append("%s line %d: %s" % (shown_name, number, wrong))
+            # Read everything again from disk, with what was in the folder before.
+            kept = [(os.path.join(out, rel), rel, None) for rel in old if rel not in written]
+            every = [(os.path.join(staging, t), t, n) for t, n in written.items()] + kept
+            tasks = [(i, path, rel, n, origins.get(rel), withhold) for i, (path, rel, n) in enumerate(every, 1)]
+            sizes = [os.path.getsize(path) for path, _, _ in every]
+            for wrong, doubtful, replaced, can_withhold in workers.each(check_file, tasks, sizes):
+                problems += wrong
+                suspicions += doubtful
+                withheld += replaced
+                fixable = fixable or can_withhold
         if problems:
             for problem in problems[:50]:
                 print("  " + problem)
-            raise Stop("the check found %d problem(s); nothing was written" % len(problems))
+            hint = ""
+            if fixable and not withhold:
+                hint = (". After looking at those lines, -w can replace each string that holds"
+                        " a leftover with [withheld]")
+            raise Stop("the check found %d problem(s); nothing was written%s" % (len(problems), hint))
 
         swap_in(staging, written, out)
 
     print("files: %d\nlines: %d\nsessions: %d" % (len(plan), total, sessions))
     print("masks: " + ", ".join("[%s] %d" % (m, counts[m]) for m in MASKS))
     print("%d other files left out" % others)
+    if withhold:
+        print("strings withheld: %d" % sum(n for _, _, n in withheld))
+        for name, number, n in withheld:
+            print("  %s line %d: %d" % (name, number, n))
     if suspicions:
         print("\nwritten, with %d suspicion(s):" % len(suspicions))
         for suspicion in suspicions:
@@ -941,11 +1172,13 @@ def run(script_dir, args, shown):
 
 
 def main():
-    def interrupted(*_):
-        raise KeyboardInterrupt
+    stop_signals = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 
-    signal.signal(signal.SIGTERM, interrupted)
-    signal.signal(signal.SIGHUP, interrupted)
+    def interrupted(*_):
+        STATE["stopped"] = True  # alive() acts on it
+
+    for number in stop_signals:
+        signal.signal(number, interrupted)
     shown = []  # the masking of names, once it is ready
     try:
         return run(sys.argv[1], sys.argv[2:], shown)
@@ -971,5 +1204,13 @@ def main():
         return 1
 
 
-sys.exit(main())
+if __name__ == "__main__":
+    try:
+        status = main()
+    finally:
+        own = os.path.dirname(os.path.abspath(__file__))
+        if os.path.basename(own).startswith("collect-code."):
+            shutil.rmtree(own, ignore_errors=True)
+    sys.exit(status)
 PY
+exec python3 -I "$code/collect_sessions.py" "$here" "$@"

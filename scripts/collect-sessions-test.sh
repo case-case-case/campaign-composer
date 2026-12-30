@@ -7,7 +7,8 @@ command -v python3 >/dev/null 2>&1 || { echo "python3 is needed" >&2; exit 1; }
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/collect test.XXXXXX") || exit 1
 trap 'rm -rf "$tmp"' EXIT
 trap 'exit 1' HUP INT TERM
-exec python3 -I - "$here/collect-sessions.sh" "$tmp" <<'PY'
+# not exec: the trap above has to run when the cases are done
+python3 -I - "$here/collect-sessions.sh" "$tmp" <<'PY'
 import base64, json, os, shutil, signal, subprocess, sys, time
 
 SCRIPT, TMP = sys.argv[1], os.path.realpath(sys.argv[2])
@@ -70,7 +71,8 @@ def machine(user=USER, full=FULL, host=HOST):
     for name in ("scutil", "getent"):
         write(bin_ + "/" + name, "#!/bin/sh\nexit 1\n", 0o755)
     env = {k: v for k, v in os.environ.items()
-           if not k.startswith("GIT_") and k not in ("EMAIL", "XDG_CONFIG_HOME", "COLLECT_SESSIONS_TEST_SKIP")}
+           if not k.startswith("GIT_") and k not in ("EMAIL", "XDG_CONFIG_HOME", "COLLECT_SESSIONS_TEST_SKIP",
+                         "COLLECT_SESSIONS_JOBS")}
     env.update(HOME=HOME, USER=user, LOGNAME=user, GIT_CONFIG_NOSYSTEM="1",
                PATH=bin_ + os.pathsep + os.environ["PATH"])
     return env
@@ -481,13 +483,128 @@ scratch = TMP + "/scratch"
 os.makedirs(scratch)
 p = subprocess.Popen(["sh", repo + "/scripts/collect-sessions.sh", "-o", TMP + "/out/slow", folder],
                      env=dict(ENV, TMPDIR=scratch), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
-while p.poll() is None and not os.listdir(scratch):
+while p.poll() is None and not [n for n in os.listdir(scratch) if n.startswith("collect-sessions-")]:
     time.sleep(0.01)
 time.sleep(0.2)
 p.send_signal(signal.SIGTERM)
 said = p.communicate(timeout=120)[0]
 case("an interrupted run leaves nothing behind", p.returncode == 1 and "interrupted" in said
      and not tree(TMP + "/out/slow") and not os.listdir(scratch), (p.returncode, said))
+
+# 10. Byte escapes as Latin-1 writes them.
+for label, form in (("hex", r"\xd6zt\xfcrk"), ("octal", r"\326zt\374rk"), ("escaped twice", r"\\xd6zt\\xfcrk")):
+    ay("a name in Latin-1 byte escapes, " + label, form, "[user]")
+got = masked(r"inan\xe7\xa0x", env=CAPS)
+case("a name in Latin-1 byte escapes before another high byte", got is not None and "inan" not in got, "got %r" % got)
+for label, form in (("hex", r"inan\xe7"), ("octal", r"inan\347")):
+    got = masked("by " + form + " x", env=CAPS)
+    case("the surname in Latin-1 byte escapes, " + label, got == "by [user] x", "got %r" % got)
+for label, form in (("hex", r"\xd6zt\xfcrk"), ("octal", r"\326zt\374rk")):
+    stopped("the check stops a Latin-1 name in %s that masking missed" % label, J({"t": "by " + form}), env=AY,
+            COLLECT_SESSIONS_TEST_SKIP="user")
+
+# 11. -w withholds the strings that the masking could not clear.
+KIM = machine(user="kim", full="", host="localhost")
+
+
+def withheld(label, obj, want, env=None, **extra):
+    o = TMP + "/out/w"
+    shutil.rmtree(o, ignore_errors=True)
+    r = run("-w", "-o", o, session("w", J({"t": "fine"}), J(obj), J({"t": "also fine"})), env=env, **extra)
+    got = read(o + "/w/s1.jsonl").split("\n") if tree(o) else []
+    ok = r.returncode in (0, 3) and len(got) == 4 and got[3] == "" and \
+        [json.loads(x) for x in got[:3]] == [{"t": "fine"}, want, {"t": "also fine"}]
+    case(label, ok and "w/s1.jsonl line 2" in r.stdout, (r.returncode, r.stdout, got))
+    return r
+
+
+r = withheld("-w replaces only the string that holds the leftover",
+             {"a": ["keep", {"b": "xkimx", "c": "keep too"}], "d": 1},
+             {"a": ["keep", {"b": "[withheld]", "c": "keep too"}], "d": 1}, env=KIM)
+case("the summary counts the withheld strings", "strings withheld: 1" in r.stdout and "kim" not in r.stdout, r.stdout)
+withheld("-w replaces a key that holds a leftover", {"xkimx": "v"}, {"[withheld]": "v"}, env=KIM)
+token = tokens["GitHub token"]
+withheld("-w withholds a token inside escapes of escapes", {"t": J(J({"k": token})), "u": "keep"},
+         {"t": "[withheld]", "u": "keep"}, COLLECT_SESSIONS_TEST_SKIP="key")
+withheld("-w withholds an AWS field", {"SecretAccessKey": aws, "u": "keep"},
+         {"SecretAccessKey": "[withheld]", "u": "keep"}, COLLECT_SESSIONS_TEST_SKIP="key")
+withheld("-w withholds lines of a key block", {"a": BEGIN, "b": line1}, {"a": "[key]", "b": "[withheld]"})
+o = TMP + "/out/w-no"
+r = run("-o", o, session("w", J({"t": "xkimx"})), env=KIM)
+case("without -w the message names the option", r.returncode == 1 and not tree(o) and "-w" in r.stdout, r.stdout)
+write(words, "5e55512\n")
+r = run("-w", "-m", words, "-o", o, session("w", '{"n": 5e55512}'), COLLECT_SESSIONS_TEST_SKIP="masked")
+case("-w still stops for a leftover outside a string", r.returncode == 1 and not tree(o) and "line 1" in r.stdout, r.stdout)
+o = TMP + "/out/w-old"
+write(o + "/old/s.jsonl", J({"t": "xkimx"}) + "\n")
+r = run("-w", "-f", "-o", o, session("new", "{}"), env=KIM)
+case("-w does not change logs that were there before", r.returncode == 1
+     and tree(o) == {"old/s.jsonl": (J({"t": "xkimx"}) + "\n").encode()}, r.stdout)
+
+# 12. Several cores.
+many = TMP + "/in put/many"
+for i in range(12):
+    write("%s/s%02d.jsonl" % (many, i), "".join(J({"t": "n%d %s %s cd %s/$X" % (i, MAIL, token, "/Users")}) + "\n"
+                                             for _ in range(1 + 50 * (i % 3))) + J({"t": "xkimx"}) + "\n")
+results = []
+for jobs in ("1", "4"):
+    o = TMP + "/out/jobs"
+    shutil.rmtree(o, ignore_errors=True)
+    r = run("-w", "-o", o, many, env=KIM, COLLECT_SESSIONS_JOBS=jobs)
+    results.append((r.returncode, r.stdout, tree(o)))
+case("several cores give the same result as one", results[0] == results[1] and results[0][0] == 3
+     and len(results[0][2]) == 12 and "strings withheld: 12" in results[0][1], (results[0][:2], results[1][:2]))
+shutil.rmtree(TMP + "/out/jobs", ignore_errors=True)
+scratch = TMP + "/scratch-jobs"
+os.makedirs(scratch)
+for label, extra, said in (
+        ("a worker that dies", {"COLLECT_SESSIONS_TEST_DIE": "s05"}, "worker"),
+        ("an error in a worker", {}, "s05.jsonl line 2")):
+    if not extra:
+        write(many + "/s05.jsonl", "{}\nnot json\n")
+    r = run("-o", TMP + "/out/jobs", many, COLLECT_SESSIONS_JOBS="4", TMPDIR=scratch, **extra)
+    case(label + " is an error and leaves nothing", r.returncode == 1 and said in r.stdout
+         and "Traceback" not in r.stdout and not tree(TMP + "/out/jobs") and not os.listdir(scratch),
+         (r.returncode, r.stdout[-600:], os.listdir(scratch)))
+
+folder = TMP + "/in put/slow-many"
+for i in range(8):
+    write("%s/s%d.jsonl" % (folder, i), "".join(J({"t": ("word " + MAIL + " ") * 2000}) + "\n" for _ in range(100)))
+p = subprocess.Popen(["sh", repo + "/scripts/collect-sessions.sh", "-o", TMP + "/out/slow-many", folder],
+                     env=dict(ENV, TMPDIR=scratch, COLLECT_SESSIONS_JOBS="4"), stdout=subprocess.PIPE,
+                     stderr=subprocess.STDOUT, universal_newlines=True)
+while p.poll() is None and not [n for n in os.listdir(scratch) if n.startswith("collect-sessions-")]:
+    time.sleep(0.01)
+time.sleep(0.6)
+started = time.time()
+p.send_signal(signal.SIGINT)
+said = p.communicate(timeout=120)[0]  # returns once every process has let go of the output
+case("an interrupted run stops its workers and leaves nothing", p.returncode == 1 and "interrupted" in said
+     and "Traceback" not in said and time.time() - started < 60 and not tree(TMP + "/out/slow-many")
+     and not os.listdir(scratch), (p.returncode, said[-600:], os.listdir(scratch)))
+
+# The same at many moments, the start of the workers among them.
+bad = []
+for number, delay in enumerate((0, 0.01, 0.02, 0.04, 0.06, 0.1, 0.15, 0.2, 0.3, 0.5) * 2):
+    p = subprocess.Popen(["sh", repo + "/scripts/collect-sessions.sh", "-o", TMP + "/out/at-any-time", folder],
+                         env=dict(ENV, TMPDIR=scratch, COLLECT_SESSIONS_JOBS="4"), stdout=subprocess.PIPE,
+                         stderr=subprocess.STDOUT, universal_newlines=True)
+    while p.poll() is None and not [n for n in os.listdir(scratch) if n.startswith("collect-sessions-")]:
+        time.sleep(0.002)
+    time.sleep(delay)
+    p.send_signal(signal.SIGINT if number % 2 else signal.SIGTERM)
+    try:
+        said = p.communicate(timeout=90)[0]
+    except subprocess.TimeoutExpired:
+        p.kill()
+        bad.append((delay, "hangs"))
+        break
+    if p.returncode != 1 or "interrupted" not in said or "Traceback" in said or os.listdir(scratch) \
+            or tree(TMP + "/out/at-any-time"):
+        bad.append((delay, p.returncode, os.listdir(scratch), said[-300:]))
+        shutil.rmtree(scratch)
+        os.makedirs(scratch)
+case("an interruption at any moment is clean", not bad, bad)
 
 print("%d failed" % len(failed))
 sys.exit(1 if failed else 0)

@@ -30,7 +30,11 @@ sh scripts/collect-sessions.sh -m <word file> -o ai-sessions/logs <session folde
     or `ShopHub` also finds `shop-hub` and `shophub`. `shophub` finds only itself.
   - The script prints how many words it read.
 - The output folder must not hold `.jsonl` files already, unless `-f` is given.
-- `python3` and `git` are needed.
+- `python3` and `git` are needed. The files are handled on all cores.
+- With `-w`, each string that still holds a certain leftover after masking is
+  replaced whole by `[withheld]`, the copy is checked again, and the file and line
+  of every such string is listed. Use it only after looking at what those lines
+  are, since it hides a gap in the masking and not only one value.
 
 ## What is masked
 
@@ -54,6 +58,7 @@ The script reads its copy again with a second check. It has two kinds of rules.
 
 - **Certain:** a value or key shape that should have been masked is still there, or
   a line is not valid JSON. It names file and line, and writes nothing (status 1).
+  `-w` can withhold the strings concerned; anything it cannot remove still stops it.
 - **Suspicions:** a value after a word such as `password` or `token`, `Basic ...`,
   `curl -u`, a long random-looking string, or `/Users/` followed by something that
   is not a mask. The copy is written, the places are listed, and the status is 3.
