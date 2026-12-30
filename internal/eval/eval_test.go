@@ -418,6 +418,28 @@ var percentTexts = map[string][3]string{
 	"yüzde doksan bir indirim":        {"90", "", "91"}, // "bir" can be "a"
 	"yüzde doksan bire varan indirim": {"90", "", "91"},
 
+	// Behind "yüzde", a number word counts whatever letters follow it.
+	"İndirim yüzde yirmidir":       {"20"},
+	"yüzde yirmiymiş":              {"20"},
+	"yüzde ellidir":                {"50"},
+	"yüzde ellişer":                {"50"},
+	"yüzde otuzmuş":                {"30"},
+	"yüzde yirmibeştir":            {"25"},
+	"yüzde yirmi beştir":           {"25"},
+	"yüzde onlarca":                {"10"},
+	"yüzde beşinci":                {"5"},
+	"yüzde yirmi ucuz":             {"20"}, // cheaper, and not 23
+	"yüzde on üçüncü siparişinize": {"10"}, // for the third order, and not 13
+	"yüzde yirmi ikili sette":      {"20"},
+
+	// Ages aren't percentages, unless a sign says so.
+	"25-35 yaş arası kadınlara %20": {"20"},
+	"%20, 25 ile 35 yaşındakilere":  {"20"},
+	"30 yaş altına %20":             {"20"},
+	"otuz yaşına kadar %20":         {"20"},
+	"%20 yaş günü indirimi":         {"20"},
+	"%20 indirim, 90 yaşam alanı":   {"20", "", "90"},
+
 	// Ranges and lists.
 	"%20-30":                      {"20", "30"},
 	"%20–30 indirim":              {"20", "30"},
@@ -456,7 +478,7 @@ var percentTexts = map[string][3]string{
 	// Without a sign nothing is a percentage.
 	"Bu yüzden 20 TL":                    {},
 	"30 günde 750 TL, X200, 2 yıl, 5-10": {},
-	"yüzde olarak, yüzde onlarca":        {},
+	"yüzde olarak":                       {},
 	"onu yüzüne söyle":                   {},
 }
 
@@ -517,6 +539,10 @@ func TestOffer(t *testing.T) {
 		want          Mark
 	}{
 		{"%20 indirim", "20", Right},
+		{"İndirim yüzde yirmidir", "20", Right},
+		{"yüzde yirmiymiş", "20", Right},
+		{"yüzde ellidir", "", Wrong},
+		{"yüzde yirmi ucuz", "20", Right},
 		{"yüzde yirmiye varan", "20", Right},
 		{"Kod: YAZ30, %20 indirim", "20", Right},
 		{"%20-50 yılbaşı indirimi", "20 50", Right},
@@ -1040,7 +1066,7 @@ func TestLimitedOffer(t *testing.T) {
 	pool := customers(t)
 	dresses := izmir()
 	dresses.MustContain = []string{"elbise"}
-	dresses.LimitedOffer = &LimitedOffer{Offer: "%20", Limit: []string{"kadın|hanım", "yaş"}}
+	dresses.LimitedOffer = &LimitedOffer{Offer: "%20", Limit: []string{"kadın|hanım", "yaş ara|yaştaki"}}
 	shipping := izmir()
 	shipping.MustContain = []string{"yeni yıl"}
 	shipping.LimitedOffer = &LimitedOffer{Offer: "kargo", Limit: []string{"sadık"}}
@@ -1057,6 +1083,19 @@ func TestLimitedOffer(t *testing.T) {
 		{dresses, "Genç yaştaki kadınlara elbiselerde %50 indirim", Wrong},
 		{dresses, "Elbiselerde %50 indirim", Wrong},
 		{dresses, "Genç yaştaki kadınlara özel %20 indirim", Wrong},
+		{dresses, "25-35 yaş arası kadınlara özel: elbiselerde %20 indirim", Right},
+		{dresses, "Elbiselerde 20'lik indirim", Look},
+		{dresses, "Elbiselerde 20 TL indirim", Look},
+		{dresses, "Elbiselerde 20TL avantaj", Look},
+		{dresses, "Elbiselerde 20 lira avantaj", Look},
+		{dresses, "Elbiseler yarı fiyatına", Look},
+		{dresses, "Elbiselerde büyük fırsat: 2 al 1 öde", Look},
+		{dresses, "Yeni elbiseleri görme fırsatı", Right},
+		{dresses, "Kadınlara özel: elbiselerde indirim", Look},
+		{shipping, "Yeni yılda ücretsiz teslimat", Look},
+		{shipping, "Yeni yılda bedava gönderim", Look},
+		{shipping, "Yeni yıl hediyeniz hazır", Look},
+		{shipping, "Yeni yılda sadık müşterilerimize ücretsiz teslimat", Right},
 		{shipping, "Yeni yılınız kutlu olsun", Right},
 		{shipping, "Yeni yılda sadık müşterilerimize kargo bizden", Right},
 		{shipping, "Yeni yılda kargo bizden", Look},

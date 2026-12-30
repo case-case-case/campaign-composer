@@ -288,8 +288,8 @@ func (j *judge) checkMessages(ctx context.Context, c campaign.Campaign, d conten
 		if o := j.LimitedOffer; o != nil {
 			allowed = promised(o.Offer)
 			for _, limit := range o.Limit {
-				if mayHave(texts[ch], o.Offer) && !has(texts[ch], limit) {
-					doubts = append(doubts, fmt.Sprintf("%s: is %s promised to everyone? %s is missing", ch, o.Offer, limit))
+				if (mayHave(texts[ch], o.Offer) || offers(texts[ch])) && !has(texts[ch], limit) {
+					doubts = append(doubts, fmt.Sprintf("%s: is an offer promised to everyone? %s is missing", ch, limit))
 				}
 			}
 		}
@@ -367,6 +367,13 @@ func hasExactly(text, item string) bool {
 		from += i + len(item)
 	}
 }
+
+var offerWords = regexp.MustCompile(`%|\byuzde(?:\b|\d)|indirim|ucretsiz|bedava|hediye|yari fiyat|(?:\b|\d)(?:tl\b|lira)|₺|` +
+	`kargo|teslimat|gonderim|firsat.*\d|\d.*firsat`)
+
+// offers reports whether a text has a word of an offer. A model can put an offer
+// into other words than the brief.
+func offers(text string) bool { return offerWords.MatchString(plain(text)) }
 
 // mayHave reports whether a text could have something. It rather finds too much.
 func mayHave(text, item string) bool {

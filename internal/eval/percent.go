@@ -75,11 +75,16 @@ func promised(text string) []string {
 }
 
 var (
-	// A number in words, with its ending ("doksana", "yirmisine") and a sign in
-	// front of it.
-	inWords = regexp.MustCompile(`((?:\byuzde|%) ?[-+:]? ?)?\b(?:(` + strings.Join(tens[1:10], "|") + `)(?: ?(` + unit + `))?|(yuz|` + unit + `))` +
-		`((?:l[iu][kg])?(?:l[ae]r)?(?:[sy]?[iu])?(?:n?[iu]n|[ny]?[ae]|n?[dt][ae]n?|y?l[ae])?)\b`)
+	// A number in words, with its ending ("doksana", "yirmisine", "beştir") and a
+	// sign in front of it.
+	inWords = regexp.MustCompile(`((?:\byuzde|%) ?[-+:]? ?)?\b(?:(` + ten + `)(?: ?(` + unit + `))?|(yuz|` + unit + `))` +
+		`((?:l[iu][kg])?(?:l[ae]r)?(?:[sy]?[iu])?(?:n?[iu]n|[ny]?[ae]|n?[dt][ae]n?|y?l[ae])?(?:[dt][iu]r?|y?m[iu]s|s?[ae]r)?)\b`)
+	ten  = strings.Join(tens[1:10], "|")
 	unit = strings.Join(units[1:], "|") + "|dord"
+
+	// The word right behind "yüzde" is a number whatever follows it. A second one
+	// isn't: "yüzde yirmi ucuz" is no 23.
+	anyEnding = regexp.MustCompile(`(\byuzde ?[-+:]? ?(?:(?:` + ten + `)(?:` + unit + `)?|yuz|` + unit + `))([a-z]*)`)
 
 	sign = regexp.MustCompile(`%|\byuzde(?:\b|\d)`)
 
@@ -96,6 +101,8 @@ var (
 		{regexp.MustCompile(`(\d)% `), "$1> "},                       // 30% 2027
 		{regexp.MustCompile(`(\d) ?%( ?[^\d ]|$)`), "$1>$2"},         // 30 % indirim
 		{regexp.MustCompile(`(^|[^\d ] ?)% ?[-+:]? ?(\d)`), "$1<$2"}, // indirim: % 30
+		// "25-35 yaş arası", but neither "%20 yaş günü" nor "yaşam"
+		{regexp.MustCompile(`(^|[^<\d.,])` + amount + `(?:` + joint + amount + `)?(?:'[a-z]+)? ?yas(?:[ai]|i[a-z]+|lar[a-z]*|ta[a-z]*)?\b`), "$1age"},
 	}
 	clearly = regexp.MustCompile(`<(` + amount + `)|(` + amount + `)>`)
 
@@ -112,6 +119,10 @@ func percentages(text string) (clear, ends, others []string) {
 	if !sign.MatchString(text) {
 		return nil, nil, nil
 	}
+	text = anyEnding.ReplaceAllStringFunc(text, func(words string) string {
+		m := anyEnding.FindStringSubmatch(words)
+		return strings.TrimSuffix(m[1]+"'"+m[2], "'") // as in 20'dir
+	})
 	text = inWords.ReplaceAllStringFunc(text, toDigits)
 	for _, a := range attach {
 		text = a.pattern.ReplaceAllString(text, a.with)
