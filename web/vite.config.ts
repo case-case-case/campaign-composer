@@ -10,8 +10,9 @@ export default defineConfig({
     // public/.gitkeep is copied into dist, which web/embed.go needs to compile.
     emptyOutDir: true,
   },
-  // For `npm run dev`, with the app running on its usual port.
-  server: { proxy: { '/api': 'http://localhost:8080' } },
+  // For `npm run dev`, with the app running on its usual port. The api refuses a
+  // write whose Host isn't the one that the page came from.
+  server: { proxy: { '/api': { target: 'http://localhost:8080', changeOrigin: false } } },
   test: {
     environment: 'jsdom',
     include: ['src/**/*.test.ts'],

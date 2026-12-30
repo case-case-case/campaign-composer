@@ -104,20 +104,26 @@ export class Unreachable extends Error {
 /** How long to wait for an answer. Creating all messages takes about a second. */
 const patience = 30_000
 
-async function send(path: string, init: RequestInit): Promise<Response> {
-  let response: Response
+/** Gives up when `work` takes too long. Whatever isn't an answer means Unreachable. */
+async function patiently<T>(work: (signal: AbortSignal) => Promise<T>, signal?: AbortSignal): Promise<T> {
+  const tooLate = new AbortController()
+  const timer = setTimeout(() => tooLate.abort(), patience)
   try {
-    response = await fetch(path, init)
+    return await work(signal ? AbortSignal.any([signal, tooLate.signal]) : tooLate.signal)
   } catch (error) {
-    if (init.signal?.aborted && !timedOut(init.signal)) throw error
+    if (error instanceof ApiError || signal?.aborted) throw error
     throw new Unreachable()
+  } finally {
+    clearTimeout(timer)
   }
+}
+
+async function send(path: string, init: RequestInit): Promise<Response> {
+  const response = await fetch(path, init)
   if (response.ok) return response
   const { error } = await response.json().catch(() => ({ error: null }))
   throw new ApiError(response.status, error?.message ?? 'Sunucu beklenmeyen bir yanıt verdi. Tekrar deneyin.', error?.problems)
 }
-
-const timedOut = (signal: AbortSignal) => signal.reason instanceof DOMException && signal.reason.name === 'TimeoutError'
 
 const post = (body: object, method = 'POST'): RequestInit => ({
   method,
@@ -125,14 +131,8 @@ const post = (body: object, method = 'POST'): RequestInit => ({
   body: JSON.stringify(body),
 })
 
-async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const response = await send(path, { ...init, signal: AbortSignal.timeout(patience) })
-  try {
-    return (await response.json()) as T
-  } catch {
-    throw new Unreachable() // the connection broke in the middle of the answer
-  }
-}
+const call = <T>(path: string, init: RequestInit = {}): Promise<T> =>
+  patiently(async (signal) => (await send(path, { ...init, signal })).json())
 
 const one = (id: string) => `/api/campaigns/${encodeURIComponent(id)}`
 
@@ -148,9 +148,9 @@ export const approveCampaign = (id: string, revision: number, confirmed: string[
 /** What to generate: everything, or only the messages for the saved audience. */
 export type Part = 'all' | 'messages'
 
-/** Starts a generation. The answer is an event stream; see readEvents. */
-export const openGeneration = (id: string, revision: number, part: Part, signal: AbortSignal) =>
-  send(`${one(id)}/generate`, { ...post({ revision, part }), signal })
+/** Starts a generation. The answer is an event stream of any length; see readEvents. */
+export const openGeneration = (id: string, revision: number, part: Part, stop: AbortSignal) =>
+  patiently((signal) => send(`${one(id)}/generate`, { ...post({ revision, part }), signal }), stop)
 
 /** The words for the marketer, whatever went wrong. */
 export function messageOf(error: unknown): string {

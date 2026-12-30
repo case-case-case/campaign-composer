@@ -24,6 +24,11 @@ export function noConnection(): Promise<Response> {
   return Promise.reject(new TypeError('Failed to fetch'))
 }
 
+/** A server that has taken the request and never answers. */
+export function noAnswer({ signal }: Call): Promise<Response> {
+  return new Promise((_, reject) => signal?.addEventListener('abort', () => reject(signal.reason)))
+}
+
 /** An answer that the test gives later. */
 export function later(): { reply: Reply; answer: (r: Response) => void; fail: () => void } {
   let answer!: (r: Response) => void

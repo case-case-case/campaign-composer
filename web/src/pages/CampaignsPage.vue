@@ -7,6 +7,7 @@ import StateMessage from '../components/StateMessage.vue'
 import { useMeta } from '../composables/useMeta'
 import { formatTime } from '../format'
 import { goTo } from '../goTo'
+import { markCreated } from '../justCreated'
 
 const router = useRouter()
 const { meta, loadMeta } = useMeta()
@@ -40,6 +41,7 @@ async function create(brief: string) {
   problem.value = ''
   try {
     const { campaign } = await createCampaign(brief)
+    markCreated(campaign.id)
     await router.push(`/campaigns/${campaign.id}`)
   } catch (error) {
     const wrong = error instanceof ApiError && error.problems.find((p) => p.field === 'brief')
@@ -51,6 +53,7 @@ async function create(brief: string) {
   }
 }
 
+const pageOf = (c: ListedCampaign) => `/campaigns/${c.id}${c.status === 'approved' ? '/tracking' : ''}`
 </script>
 
 <template>
@@ -70,7 +73,7 @@ async function create(brief: string) {
           <p v-if="campaigns.length === 0">Henüz kampanya yok. İlkini oluşturmak için isteğinizi yazın.</p>
           <BriefForm
             v-if="writing"
-            action="Taslak oluştur"
+            action="Hedef kitleyi ve mesajları oluştur"
             :busy="creating"
             :problem="problem"
             :limit="meta?.limits.brief"
@@ -83,7 +86,8 @@ async function create(brief: string) {
         </div>
         <div class="row__result">
           <p v-if="writing" class="quiet">
-            Siz onaylamadan kimseye mesaj gönderilmez.
+            İstekten bir hedef kitle, bir SMS ve bir e-posta taslağı hazırlanır. Siz onaylamadan kimseye mesaj
+            gönderilmez.
           </p>
         </div>
       </div>
@@ -91,7 +95,7 @@ async function create(brief: string) {
       <ul v-if="campaigns.length > 0" class="list" aria-label="Kampanyalar">
         <li v-for="c in campaigns" :key="c.id" class="row">
           <div class="row__write">
-            <RouterLink :to="`/campaigns/${c.id}`" class="brief">{{ c.brief }}</RouterLink>
+            <RouterLink :to="pageOf(c)" class="brief">{{ c.brief }}</RouterLink>
           </div>
           <p class="row__result">
             <template v-if="c.approved_at">

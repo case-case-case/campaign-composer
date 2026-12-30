@@ -2,7 +2,7 @@ import { flushPromises } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import { button, openApp } from '../testing/app'
 import { finished, id, onlyBrief } from '../testing/data'
-import { apiError, fakeApi, json, later, noConnection } from '../testing/fakeApi'
+import { apiError, fakeApi, json, later, noConnection, openStream } from '../testing/fakeApi'
 
 describe('CampaignsPage', () => {
   it('lists drafts and approved campaigns, each with its page', async () => {
@@ -14,7 +14,7 @@ describe('CampaignsPage', () => {
     const { page } = await openApp('/')
     expect(page.text()).toContain('Taslak')
     expect(page.text()).toContain('Onaylandı')
-    expect(page.findAll('main li a').map((a) => a.attributes('href'))).toEqual([`/campaigns/${id}`, '/campaigns/b'])
+    expect(page.findAll('main li a').map((a) => a.attributes('href'))).toEqual([`/campaigns/${id}`, '/campaigns/b/tracking'])
   })
 
   it('shows that it is loading', async () => {
@@ -44,8 +44,9 @@ describe('CampaignsPage', () => {
     expect(page.text()).toContain('Mock LLM')
   })
 
-  it('creates a campaign and opens it', async () => {
+  it('creates a campaign, opens it and starts to generate', async () => {
     const api = fakeApi(onlyBrief())
+    api.once('GENERATE', openStream().reply)
     const { page, router } = await openApp('/')
     await button(page, 'Yeni kampanya').trigger('click')
     await page.get('[data-testid="brief"]').setValue('Yeni istek')
@@ -54,6 +55,7 @@ describe('CampaignsPage', () => {
     await flushPromises()
     expect(api.sent('CREATE').map((c) => c.body)).toEqual([{ brief: 'Yeni istek' }])
     expect(router.currentRoute.value.fullPath).toBe(`/campaigns/${id}`)
+    expect(api.sent('GENERATE').map((c) => c.body)).toEqual([{ revision: 1, part: 'all' }])
   })
 
   it('leaves the judgement about a brief to the server', async () => {

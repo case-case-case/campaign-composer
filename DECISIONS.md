@@ -46,7 +46,7 @@
 
 **Alternatives:** no purchase at all in the window.
 
-**Why:** someone who bought something and then left a new cart has still abandoned that cart. On the seeded data, for İstanbul and 30 days, the two readings select 351 and 206 people (measured by the project lead). The screen will show which reading was used.
+**Why:** someone who bought something and then left a new cart has still abandoned that cart. On the seeded data, for İstanbul and 30 days, the two readings select 351 and 206 people (measured by the project lead). The screen shows which reading was used.
 
 **Cost:** the request can be meant the other way, and then the audience is larger than the marketer wanted.
 
@@ -247,3 +247,15 @@ That alone isn't enough. A website can make its own domain name point to `127.0.
 **Why:** two rules can look different and select the same people, such as "bought" and "bought at least once". And one wrong number can look like a small mistake and reach thousands of people. Who gets a message is what matters. The seed has events for 90 days only, so the eval adds people around every longer period of its cases. Without them, an answer with 90 days instead of 365 would look right.
 
 **Cost:** a mistake that changes nothing for these fake customers isn't seen. Texts are only checked for limits, links, the offer and injected orders, not for their tone. The expected answers were drafted by an AI, and every report says so until a person has checked them. So far only the mock has been run, which says nothing about Claude.
+
+## 23. The browser never decides whether a message is valid
+
+**Decision:** the web app saves what the marketer types, 600 ms after the last change, and shows what the server answers: problems, confirmations, counts, the number of SMS and the texts of the sample recipients. It has no rules of its own for lengths, variables, links or conditions. While a save is on its way it says that the numbers are being updated. An approval first saves and waits for the answer.
+
+**Alternatives:** check the text in the browser too, for an answer at every key; check it only in the browser, and again in the approval.
+
+**Why:** the length limit is about the longest text of a real person in the audience. The browser doesn't have those people and shouldn't get them. The same rules in two languages would drift apart, and the marketer would see "ready" for something that the approval then refuses. With one place that decides, the page shows what the approval checks.
+
+**Cost:** the answer comes about a second after typing instead of at once, and every pause costs a review of the whole audience. Without a connection nothing is checked; the page keeps the text and says that it isn't saved. The review has a length only for a text that is too long. Otherwise the page counts the characters of the sample texts that the server has written, and calls them examples. One hint repeats a limit of the server, 1 to 365 days, because its message for a wrong condition doesn't say which value is wrong.
+
+The page does decide when to ask: it blocks the approval while something isn't saved, and it keeps the last channel on.

@@ -1,6 +1,6 @@
 # Smart Campaign Composer
 
-A marketer writes a campaign request in Turkish, reviews the audience and the SMS and email text that Claude proposes, and approves it. Two workers then send it through a mock provider. All of this works over an HTTP API. The web interface has the list of campaigns and the form for a new request; the rest of it isn't built yet.
+A marketer writes a campaign request in Turkish, reviews the audience and the SMS and email text that Claude proposes, and approves it. Two workers then send it through a mock provider. The web interface covers everything up to the approval. Following a campaign while it is being sent works over the HTTP API only so far.
 
 ## Setup
 
@@ -12,9 +12,17 @@ curl -i localhost:8080/readyz
 make down
 ```
 
-Then open `http://localhost:8080`. The interface is in Turkish.
-
 `/healthz` says the process is running. `/readyz` says it can reach a migrated database. If port 8080 is taken, run `PORT=18080 make up` and use that port.
+
+## Web interface
+
+Open `http://localhost:8080`. The interface is in Turkish.
+
+1. **Write the request.** The app proposes an audience and writes an SMS and an email for it. The text appears while it is being written, marked as a draft.
+2. **Check the draft.** The left side of the page is what you decide. The right side is what comes out of it: how many people get a message, and what up to three of the real recipients will see. You can change or remove conditions, turn a channel off and edit every text. Changes are saved by themselves.
+3. **Approve it.** The panel at the bottom says what still blocks the approval and what you have to confirm. A last question repeats the numbers. After that the messages go out, and the campaign can't be changed any more.
+
+It can be used with the keyboard alone and from a width of 360 px. The page loads nothing from other servers: its typeface, Schibsted Grotesk (SIL Open Font License), comes with the app.
 
 ## Try it with curl
 
@@ -133,4 +141,4 @@ The api and the workers are Go programs backed by one PostgreSQL database. The w
 
 Not built yet:
 
-- audience, messages, approval and live tracking in the web interface
+- live tracking in the web interface; the page of an approved campaign only says how many messages were created
