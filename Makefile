@@ -23,7 +23,10 @@ test-web:
 # Asks the mock or, with a key, Claude. Claude costs money and needs a yes that is
 # typed behind "make eval": one in .env or in the shell would confirm every later
 # run. The traps are for Ctrl-C, which must not leave the containers behind either.
-EVAL_YES = $(if $(findstring command line,$(origin EVAL_CONFIRM)),$(filter yes,$(EVAL_CONFIRM)))
+override EVAL_YES :=
+ifeq ($(origin EVAL_CONFIRM) $(EVAL_CONFIRM),command line yes)
+override EVAL_YES := --confirm=yes
+endif
 eval:
 	@trap '$(COMPOSE_EVAL) down' EXIT; trap 'exit 130' INT TERM; \
-	$(COMPOSE_EVAL) run --rm --build eval /app/eval --confirm=$(EVAL_YES)
+	$(COMPOSE_EVAL) run --rm --build eval /app/eval $(EVAL_YES)

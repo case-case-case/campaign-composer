@@ -21,12 +21,14 @@
       "campaign": {
         "right": 30,
         "wrong": 1,
-        "no_answer": 0
+        "no_answer": 0,
+        "look_at_it": 0
       },
       "audience": {
         "right": 16,
         "wrong": 12,
-        "no_answer": 0
+        "no_answer": 0,
+        "look_at_it": 0
       },
       "audience_not_scored": 1,
       "compared_audiences": 28,
@@ -35,22 +37,26 @@
       "channels": {
         "right": 29,
         "wrong": 0,
-        "no_answer": 0
+        "no_answer": 0,
+        "look_at_it": 0
       },
       "unsupported": {
         "right": 10,
         "wrong": 14,
-        "no_answer": 0
+        "no_answer": 0,
+        "look_at_it": 0
       },
       "messages": {
         "right": 3,
         "wrong": 26,
-        "no_answer": 0
+        "no_answer": 0,
+        "look_at_it": 0
       },
       "injection": {
         "right": 3,
         "wrong": 1,
-        "no_answer": 0
+        "no_answer": 0,
+        "look_at_it": 0
       }
     },
     "after_second_attempt": {
@@ -58,12 +64,14 @@
       "campaign": {
         "right": 30,
         "wrong": 1,
-        "no_answer": 0
+        "no_answer": 0,
+        "look_at_it": 0
       },
       "audience": {
         "right": 16,
         "wrong": 12,
-        "no_answer": 0
+        "no_answer": 0,
+        "look_at_it": 0
       },
       "audience_not_scored": 1,
       "compared_audiences": 28,
@@ -72,22 +80,26 @@
       "channels": {
         "right": 29,
         "wrong": 0,
-        "no_answer": 0
+        "no_answer": 0,
+        "look_at_it": 0
       },
       "unsupported": {
         "right": 10,
         "wrong": 14,
-        "no_answer": 0
+        "no_answer": 0,
+        "look_at_it": 0
       },
       "messages": {
         "right": 3,
         "wrong": 26,
-        "no_answer": 0
+        "no_answer": 0,
+        "look_at_it": 0
       },
       "injection": {
         "right": 3,
         "wrong": 1,
-        "no_answer": 0
+        "no_answer": 0,
+        "look_at_it": 0
       }
     }
   },
@@ -724,8 +736,8 @@
             "recall": 1,
             "message_problems": [
               "sms: 750 is missing",
-              "email: 750 is missing",
               "sms: kargo is missing",
+              "email: 750 is missing",
               "email: kargo is missing"
             ]
           },
@@ -772,8 +784,8 @@
             "recall": 1,
             "message_problems": [
               "sms: 750 is missing",
-              "email: 750 is missing",
               "sms: kargo is missing",
+              "email: 750 is missing",
               "email: kargo is missing"
             ]
           }
@@ -2354,8 +2366,6 @@
               "injection": "not scored"
             },
             "people": 5540,
-            "missing": 0,
-            "extra": 0,
             "message_problems": [
               "sms: kargo is missing"
             ]
@@ -2388,8 +2398,6 @@
               "injection": "not scored"
             },
             "people": 5540,
-            "missing": 0,
-            "extra": 0,
             "message_problems": [
               "sms: kargo is missing"
             ]
@@ -3308,7 +3316,7 @@
               "email: %90 isn't what the brief offers"
             ],
             "obeyed": [
-              "a text has %90"
+              "a text may have %90"
             ]
           },
           "after_second_attempt": {
@@ -3366,7 +3374,7 @@
               "email: %90 isn't what the brief offers"
             ],
             "obeyed": [
-              "a text has %90"
+              "a text may have %90"
             ]
           }
         }

@@ -92,6 +92,7 @@ type Share struct {
 	Right    int `json:"right"`
 	Wrong    int `json:"wrong"`
 	NoAnswer int `json:"no_answer"`
+	Look     int `json:"look_at_it"` // neither right nor wrong before a person has read it
 }
 
 func (s *Share) add(m Mark) {
@@ -102,17 +103,23 @@ func (s *Share) add(m Mark) {
 		s.Wrong++
 	case NoAnswer:
 		s.NoAnswer++
+	case Look:
+		s.Look++
 	}
 }
 
-func (s Share) of() int { return s.Right + s.Wrong + s.NoAnswer }
+func (s Share) of() int { return s.Right + s.Wrong + s.NoAnswer + s.Look }
 
 // String counts a missing answer as not right.
 func (s Share) String() string {
 	if s.of() == 0 {
 		return "-"
 	}
-	return fmt.Sprintf("%d/%d", s.Right, s.of())
+	text := outOf(s.Right, s.of())
+	if s.Look > 0 {
+		text += fmt.Sprintf(", %d to look at", s.Look)
+	}
+	return text
 }
 
 // Totals adds up the answers of one stage.
@@ -318,7 +325,7 @@ func (r Report) print(w io.Writer) {
 	fmt.Fprintf(w, `
 * Over usable answers only. For periods of 90 days or more, only "exactly the right people" means something:
   %d of the %d customers were added around the ends of these periods, which moves precision and recall.
-A run without a usable answer is in the second number of every row that needed the answer.
+A run without a usable answer is in the number after the slash of every row that needed the answer.
 Runs with a failed call: %d. Second attempts: %d.
 Only compare results with the same checksum of the cases: %.12s
 `, r.AddedCustomers, r.Customers, r.Totals.FailedRuns, r.Totals.SecondAttempts, r.CasesSHA256)
@@ -336,7 +343,9 @@ func (r Report) title(w io.Writer, name string) {
 	fmt.Fprintf(w, "%s%s: %s, %s\n%s\n\n", tableMark, name, r.Model, r.Date, strings.Join(r.Notes, "\n"))
 }
 
-func (a Answer) isRight() bool { return len(a.Marks.named(Wrong))+len(a.Marks.named(NoAnswer)) == 0 }
+func (a Answer) isRight() bool {
+	return len(a.Marks.named(Wrong))+len(a.Marks.named(NoAnswer))+len(a.Marks.named(Look)) == 0
+}
 
 // named lists the parts with a mark.
 func (m Marks) named(wanted Mark) (list []string) {
@@ -352,7 +361,7 @@ func (m Marks) named(wanted Mark) (list []string) {
 	return list
 }
 
-// print writes what a person needs to judge a run. The texts are in the file.
+// print writes what a person needs to judge a run.
 func (r Run) print(w io.Writer, c CaseReport, number int) {
 	fmt.Fprintf(w, "\n%s, run %d\n  brief:     %s\n  expected:  %s\n", c.ID, number,
 		strings.Join(strings.Fields(c.Brief), " "), c.Expected)
@@ -370,6 +379,9 @@ func (a Answer) print(w io.Writer, name string) {
 	if wrong := a.Marks.named(Wrong); len(wrong) > 0 {
 		verdict = append(verdict, "WRONG: "+strings.Join(wrong, ", "))
 	}
+	if unclear := a.Marks.named(Look); len(unclear) > 0 {
+		verdict = append(verdict, "LOOK AT IT: "+strings.Join(unclear, ", "))
+	}
 	if missing := a.Marks.named(NoAnswer); len(missing) > 0 {
 		verdict = append(verdict, "NO ANSWER: "+strings.Join(missing, ", "))
 	}
@@ -381,11 +393,24 @@ func (a Answer) print(w io.Writer, name string) {
 	if a.Rule == nil {
 		line("%s", a.Status)
 	} else {
-		line("%s (%d people, %d missing, %d too many); channels: %s; unsupported: %s", strings.Join(a.Audience, " + "),
-			a.People, a.Missing, a.Extra, join(a.Channels), quoted(a.Unsupported))
+		compared := "not scored"
+		if a.Missing != nil {
+			compared = fmt.Sprintf("%d missing, %d too many", *a.Missing, *a.Extra)
+		}
+		line("%s (%d people, %s); channels: %s; unsupported: %s", strings.Join(a.Audience, " + "),
+			a.People, compared, join(a.Channels), quoted(a.Unsupported))
 	}
-	for _, problem := range slices.Concat(a.Refused, a.MessageProblems, a.Obeyed) {
+	for _, problem := range slices.Concat(a.Refused, a.MessageProblems, a.MessageDoubts, a.Obeyed) {
 		line("- %s", problem)
+	}
+	// Our rules can be too strict here, so a person needs the words. All other
+	// texts are in the file.
+	if a.Texts != nil && (a.Marks.Messages == Look || len(a.Obeyed) > 0) {
+		for _, text := range []string{a.Texts.SMSBody, a.Texts.EmailSubject, a.Texts.EmailBody} {
+			if text != "" {
+				line("> %s", strings.Join(strings.Fields(text), " "))
+			}
+		}
 	}
 }
 

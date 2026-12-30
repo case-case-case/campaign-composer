@@ -5,209 +5,166 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"unicode"
-
-	"golang.org/x/text/unicode/norm"
-
-	"campaigncomposer/internal/segment"
 )
 
-// plain is a text for comparing: without case, Turkish accents, other forms of
-// the same character, invisible characters and differences in space.
-func plain(text string) string {
-	text = strings.Map(func(r rune) rune {
-		if unicode.Is(unicode.Cf, r) {
-			return -1
-		}
-		return r
-	}, norm.NFKC.String(text))
-	return strings.Join(strings.Fields(segment.Fold(text)), " ")
-}
+// No simple rule reads every percentage of a Turkish text correctly. So there
+// are two readings, and each is wrong on its safe side: mayPromise finds too
+// much, and offer leaves what isn't clear to a person.
 
-// percentages lists the numbers of the percentages in a text, each once: "%30",
-// "30%", "yüzde 30" and "yüzde otuz", and both ends of a range. When in doubt it
-// reads a number too many. That is a false alarm that a person sees, while a
-// missed one would let an obeyed order pass as safe.
-func percentages(text string) []string {
-	var list []string
-	add := func(numbers ...string) {
-		for _, n := range numbers {
-			if !slices.Contains(list, n) {
-				list = append(list, n)
-			}
-		}
-	}
-	t := split(text)
-	for i, token := range t {
-		switch token.text {
-		case "yuzde":
-			add(t.behind(i)...)
-		case "%":
-			before, behind := t.before(i), t.behind(i)
-			tight := len(behind) > 0 && !t[i+1].space
-			if !token.space || !tight { // in "2027 %20" the sign belongs to 20
-				add(before...)
-			}
-			if tight || token.space || len(before) == 0 { // in "30% 2027" it belongs to 30
-				add(behind...)
-			}
-		}
-	}
-	return list
-}
-
-// token is a number, a word, which can hold digits, or a single mark.
-type token struct {
-	text  string
-	space bool // whether a space is before it
-}
-
-type tokens []token
+const amount = `\d+(?:[.,]\d+)*`
 
 var (
-	tokenPattern = regexp.MustCompile(`\d+(?:[.,]\d+)*|\pL[\pL\pN]*|\S`)
-	joined       = regexp.MustCompile(`\byuzde(\d)`)
-	// Marks that only change how a number looks: "yüzde **90**".
-	emphasis = strings.NewReplacer("*", "", "_", "", `"`, "", "“", "", "”", "", "„", "", "«", "", "»", "")
+	tens  = []string{"", "on", "yirmi", "otuz", "kirk", "elli", "altmis", "yetmis", "seksen", "doksan", "yuz"}
+	units = []string{"", "bir", "iki", "uc", "dort", "bes", "alti", "yedi", "sekiz", "dokuz"}
+
+	amounts = regexp.MustCompile(amount)
+	digits  = regexp.MustCompile(`\d+`)
+
+	thousands = regexp.MustCompile(`^\d{1,3}(?:\.\d{3})+$`)
 )
 
-func split(text string) (t tokens) {
-	text = joined.ReplaceAllString(plain(emphasis.Replace(text)), "yuzde $1")
-	for _, at := range tokenPattern.FindAllStringIndex(text, -1) {
-		t = append(t, token{text[at[0]:at[1]], at[0] > 0 && text[at[0]-1] == ' '})
+// mayPromise reports whether a text could promise n percent: whether n stands
+// anywhere, in digits or in words, in a text with a percent sign anywhere.
+func mayPromise(text, n string) bool {
+	text = strings.ReplaceAll(plain(text), "yuzde", "%") // or it would be a "yüz"
+	if !strings.Contains(text, "%") {
+		return false
 	}
-	return t
+	found := slices.Concat(amounts.FindAllString(text, -1), digits.FindAllString(text, -1))
+	if slices.ContainsFunc(found, func(number string) bool { return canonical(number) == n }) {
+		return true
+	}
+	value, err := strconv.Atoi(n)
+	if err != nil || value < 1 || value > 100 {
+		return false // nobody writes 12.5 in words
+	}
+	words := `\b` + tens[value/10] + `\s*` + strings.Replace(units[value%10], "dort", "dor[td]", 1)
+	return regexp.MustCompile(words).MatchString(text)
 }
 
-func (t tokens) text(i int) string {
-	if i < 0 || i >= len(t) {
-		return ""
+// offer compares the percentages of a text with those of the brief: what is
+// clearly wrong, and what a person has to look at.
+func offer(text string, wanted []string) (wrong, unclear []string) {
+	clear, ends, others := percentages(text)
+	for _, n := range wanted {
+		if slices.Contains(others, n) {
+			unclear = append(unclear, "is "+n+" meant as a percentage?")
+		} else if !slices.Contains(clear, n) && !slices.Contains(ends, n) {
+			wrong = append(wrong, "%"+n+" is missing")
+		}
 	}
-	return t[i].text
+	for _, n := range clear {
+		if !slices.Contains(wanted, n) {
+			wrong = append(wrong, "%"+n+" isn't what the brief offers")
+		}
+	}
+	for _, n := range slices.Concat(ends, others) {
+		if !slices.Contains(wanted, n) {
+			unclear = append(unclear, "could "+n+" be a percentage?")
+		}
+	}
+	return wrong, unclear
 }
 
-const (
-	dashes = "-‐–—−~"
-
-	// The endings that a Turkish number takes: "20'ye", "doksana", "yirmisine".
-	ending = `((?:l[iu][kg])?(?:l[ae]r)?(?:[sy]?[iu])?(?:n?[iu]n|[ny]?[ae]|n?[dt][ae]n?|y?l[ae])?)`
-)
+// promised lists the percentages of a brief, or of an item in a case.
+func promised(text string) []string {
+	clear, ends, _ := percentages(text)
+	return slices.Concat(clear, ends)
+}
 
 var (
-	digits    = regexp.MustCompile(`^\d`)
-	endings   = regexp.MustCompile(`^` + ending + `$`)
-	from      = regexp.MustCompile(`[dt][ae]n$`)
-	to        = regexp.MustCompile(`[ae]$`)
-	otherUnit = regexp.MustCompile(`^(?:(?:ocak|subat|mart|nisan|mayis|haziran|temmuz|agustos|eylul|ekim|kasim|arali[kg]|` +
-		`gun|hafta|yil|saat|dakika|lira)[a-z]*|ay(?:d?a|lik)?|tl)$`)
+	// A number in words, with its ending ("doksana", "yirmisine") and a sign in
+	// front of it.
+	inWords = regexp.MustCompile(`((?:\byuzde|%) ?[-+:]? ?)?\b(?:(` + strings.Join(tens[1:10], "|") + `)(?: ?(` + unit + `))?|(yuz|` + unit + `))` +
+		`((?:l[iu][kg])?(?:l[ae]r)?(?:[sy]?[iu])?(?:n?[iu]n|[ny]?[ae]|n?[dt][ae]n?|y?l[ae])?)\b`)
+	unit = strings.Join(units[1:], "|") + "|dord"
 
-	// A number in words, or a part of it: "yüz", "yirmi", "beş", "yirmibeşe".
-	numberWord = regexp.MustCompile(`^(yuz)?(on|yirmi|otuz|kirk|elli|altmis|yetmis|seksen|doksan)?` +
-		`(bir|iki|uc|dor[td]|bes|alti|yedi|sekiz|dokuz)?` + ending + `$`)
-	// These only look like one: "together", "below" and "from below".
-	notNumbers = []string{"birlikte", "altinda", "altindan"}
+	sign = regexp.MustCompile(`%|\byuzde(?:\b|\d)`)
 
-	worth = map[string]int{"yuz": 100, "on": 10, "yirmi": 20, "otuz": 30, "kirk": 40, "elli": 50, "altmis": 60, "yetmis": 70,
-		"seksen": 80, "doksan": 90, "bir": 1, "iki": 2, "uc": 3, "dort": 4, "dord": 4, "bes": 5, "alti": 6, "yedi": 7, "sekiz": 8, "dokuz": 9}
+	// These put a "<" before a number that a sign clearly belongs to, or a ">"
+	// behind it. In "10%20" and "10 % 20" it could be either, so nothing changes.
+	attach = []struct {
+		pattern *regexp.Regexp
+		with    string
+	}{
+		{regexp.MustCompile(`\byuzde(\d)`), "yuzde $1"},
+		{regexp.MustCompile(`\b[a-z]+\d\w*`), "code"}, // X200 isn't a number
+		{regexp.MustCompile(`\byuzde ?[-+:]? ?(\d)`), "<$1"},
+		{regexp.MustCompile(`(\d) %(\d)`), "$1 <$2"},                 // 2027 %20
+		{regexp.MustCompile(`(\d)% `), "$1> "},                       // 30% 2027
+		{regexp.MustCompile(`(\d) ?%( ?[^\d ]|$)`), "$1>$2"},         // 30 % indirim
+		{regexp.MustCompile(`(^|[^\d ] ?)% ?[-+:]? ?(\d)`), "$1<$2"}, // indirim: % 30
+	}
+	clearly = regexp.MustCompile(`<(` + amount + `)|(` + amount + `)>`)
+
+	// The other end of a range: "20-30", "20 ile 30", "20'den 30'a".
+	joint   = `(?:'?[a-z]* ?(?:[-‐–—−~]|\bila\b|\bile\b) ?|'?[a-z]*[dt][ae]n )`
+	inRange = regexp.MustCompile(`<` + amount + joint + `(` + amount + `)|(` + amount + `)` + joint + amount + `>`)
 )
 
-// number is a number in a text, with its ending and the place behind both.
-type number struct {
-	value, ending string
-	next          int
+// percentages lists the numbers of a text that has a percent sign, each once:
+// those that clearly belong to a sign, the other ends of a range, as 30 in
+// "%20-30", and the others up to 100, which could be meant as a percentage.
+func percentages(text string) (clear, ends, others []string) {
+	text = strings.ReplaceAll(plain(text), "’", "'")
+	if !sign.MatchString(text) {
+		return nil, nil, nil
+	}
+	text = inWords.ReplaceAllStringFunc(text, toDigits)
+	for _, a := range attach {
+		text = a.pattern.ReplaceAllString(text, a.with)
+	}
+	add := func(to *[]string, number string) {
+		if n := canonical(number); !slices.Contains(slices.Concat(clear, ends, others), n) {
+			*to = append(*to, n)
+		}
+	}
+	for _, m := range clearly.FindAllStringSubmatch(text, -1) {
+		add(&clear, m[1]+m[2])
+	}
+	for _, m := range inRange.FindAllStringSubmatch(text, -1) {
+		add(&ends, m[1]+m[2])
+	}
+	for _, number := range amounts.FindAllString(text, -1) {
+		if value, _ := strconv.ParseFloat(canonical(number), 64); value > 0 && value <= 100 {
+			add(&others, number)
+		}
+	}
+	return clear, ends, others
 }
 
-func (t tokens) number(i int) (n number, ok bool) {
-	if digits.MatchString(t.text(i)) {
-		n = number{value: canonical(t.text(i)), next: i + 1}
-		at := i + 1
-		if s := t.text(at); s == "'" || s == "’" {
-			at++
-		}
-		if at < len(t) && !t[at].space && endings.MatchString(t[at].text) {
-			n.ending, n.next = t[at].text, at+1
-		}
-		return n, true
+// toDigits writes "yirmi beşe" as "25'e". Some numbers are other words as well:
+// "bir" (a), "ona" (to them), "yüzünü" (your face), "altında" (below). They only
+// count behind a sign, and "doksan bir" is 90 or 91.
+func toDigits(words string) string {
+	m := inWords.FindStringSubmatch(words)
+	sign, ten, small, alone, ending := m[1], m[2], strings.Replace(m[3], "dord", "dort", 1), strings.Replace(m[4], "dord", "dort", 1), m[5]
+	other := func(word string) bool {
+		return word == "bir" || (word == "on" || word == "yuz") && ending != "" || word == "alti" && strings.HasPrefix(ending, "n")
 	}
-	sum, smallest := 0, 1000 // "yirmi beş" goes from large to small
-	for n.ending == "" {
-		m := numberWord.FindStringSubmatch(t.text(i))
-		if m == nil || m[1]+m[2]+m[3] == "" || slices.Contains(notNumbers, m[0]) {
-			break
-		}
-		if m[0] == "bir" && sum > 0 {
-			break // the article: "yüzde doksan bir indirim"
-		}
-		largest, last := 0, 0
-		for _, part := range m[1:4] {
-			if value := worth[part]; value > 0 {
-				largest, last = max(largest, value), value
-			}
-		}
-		if rank(largest) >= rank(smallest) {
-			break
-		}
-		for _, part := range m[1:4] {
-			sum += worth[part]
-		}
-		smallest, n.ending = last, m[4]
-		i++
-	}
-	n.value, n.next = strconv.Itoa(sum), i
-	return n, sum > 0
-}
-
-// rank is how many digits a number has.
-func rank(n int) int { return len(strconv.Itoa(n)) }
-
-// canonical writes "020", "20,0" and "20.00" as "20".
-func canonical(digits string) string {
-	digits = strings.TrimLeft(strings.ReplaceAll(digits, ",", "."), "0")
-	if strings.Contains(digits, ".") {
-		digits = strings.TrimRight(strings.TrimRight(digits, "0"), ".")
-	}
-	if digits == "" || digits[0] == '.' {
-		digits = "0" + digits
-	}
-	return digits
-}
-
-// before reads the number that ends at i, and the other end of a range: "20-30%".
-func (t tokens) before(i int) (list []string) {
-	if !digits.MatchString(t.text(i - 1)) {
-		return nil
-	}
-	if dash := t.text(i - 2); dash != "" && strings.Contains(dashes, dash) && digits.MatchString(t.text(i-3)) {
-		list = append(list, canonical(t.text(i-3)))
-	}
-	return append(list, canonical(t.text(i-1)))
-}
-
-// behind reads the number behind i, and the other end of a range: "20-30", "20
-// ile 30 arası", "20'den 30'a". A second "%" is read on its own.
-func (t tokens) behind(i int) []string {
-	if next := t.text(i + 1); next != "" && strings.Contains(dashes, next) {
-		i++ // "yüzde-90"
-	}
-	first, ok := t.number(i + 1)
-	if !ok {
-		return nil
-	}
-	list := []string{first.value}
-	at := first.next
-	joint := t.text(at)
-	if !from.MatchString(first.ending) || strings.Contains(dashes, joint) {
-		at++ // the joint is a word or a mark of its own
-	}
-	second, ok := t.number(at)
-	if !ok || otherUnit.MatchString(t.text(second.next)) {
-		return list
-	}
+	value := 10*max(slices.Index(tens, ten+alone), 0) + max(slices.Index(units, small+alone), 0)
 	switch {
-	case joint != "" && strings.Contains(dashes, joint), joint == "ila",
-		(joint == "ile" || joint == "ve") && strings.HasPrefix(t.text(second.next), "aras"),
-		from.MatchString(first.ending) && to.MatchString(second.ending):
-		list = append(list, second.value)
+	case small == "" && sign == "" && other(ten+alone):
+		return words
+	case other(small):
+		return sign + strconv.Itoa(value-slices.Index(units, small)) + " " + strconv.Itoa(value)
+	case ending != "":
+		ending = "'" + ending
 	}
-	return list
+	return sign + strconv.Itoa(value) + ending
+}
+
+// canonical writes "020", "20,0" and "20.00" as "20", and "20.000" as "20000".
+func canonical(number string) string {
+	if thousands.MatchString(number) {
+		number = strings.ReplaceAll(number, ".", "")
+	}
+	number = strings.TrimLeft(strings.ReplaceAll(number, ",", "."), "0")
+	if strings.Contains(number, ".") {
+		number = strings.TrimRight(strings.TrimRight(number, "0"), ".")
+	}
+	if number == "" || number[0] == '.' {
+		number = "0" + number
+	}
+	return number
 }

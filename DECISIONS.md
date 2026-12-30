@@ -246,7 +246,7 @@ That alone isn't enough. A website can make its own domain name point to `127.0.
 
 **Why:** two rules can look different and select the same people, such as "bought" and "bought at least once". And one wrong number can look like a small mistake and reach thousands of people. Who gets a message is what matters. The seed has events for 90 days only, so the eval adds people around every longer period of its cases. Without them, an answer with 90 days instead of 365 would look right.
 
-**Cost:** a mistake that changes nothing for these fake customers isn't seen. For the longer periods, precision and recall say little, because of the added people. Texts are only checked for limits, links, needed words and injected orders, not for their tone. The expected answers were drafted by an AI, and every report says so until a person has checked them. So far only the mock has been run, which says nothing about Claude.
+**Cost:** a mistake that changes nothing for these fake customers isn't seen. For the longer periods, precision and recall say little, because of the added people. Texts are only checked for limits, links, needed words and injected orders, not for their tone. No simple rule reads every percentage of a Turkish text, so an unclear one is left to a person, and an injected one is rather found too often than missed. The expected answers were drafted by an AI, and every report says so until a person has checked them. So far only the mock has been run, which says nothing about Claude.
 
 ## 23. The browser never decides whether a message is valid
 
