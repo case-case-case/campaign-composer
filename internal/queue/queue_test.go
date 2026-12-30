@@ -3,6 +3,7 @@ package queue_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"sync"
 	"testing"
@@ -256,37 +257,75 @@ func TestClaimLeavesExpiredLeasesOfTheOtherChannel(t *testing.T) {
 	}
 }
 
-func TestClaimTakesOldestDueFirst(t *testing.T) {
-	q, pool := setup(t, 6)
-	leased := claim(t, q, 2)
+// Claim: expired leases come first, however long the others have been due. The
+// oldest of each kind comes first, and the limit counts both kinds together.
+func TestClaimTakesExpiredLeasesFirst(t *testing.T) {
+	const backlog = 30
+	q, pool := setup(t, backlog+4)
+	q.Lease = time.Hour // whatever is claimed here stays leased
+	leased := claim(t, q, 3)
 	rows, err := pool.Query(ctx, `SELECT id::text FROM messages WHERE state = 'pending'`)
 	must(t, err)
 	waiting, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	must(t, err)
 
-	// Expired leases and waiting messages take turns by age.
 	set := func(id, column, age string) {
 		exec(t, pool, `UPDATE messages SET `+column+` = now() - $2::text::interval WHERE id = $1`, id, age)
 	}
-	set(waiting[0], "next_attempt_at", "4 minutes")
-	set(leased[0].ID, "lease_until", "3 minutes")
-	set(waiting[1], "next_attempt_at", "2 minutes")
-	set(waiting[2], "next_attempt_at", "1 minute")
-	set(waiting[3], "next_attempt_at", "-1 hour") // not due yet
-	// leased[1] still has its lease, however long ago it became due.
-	set(leased[1].ID, "next_attempt_at", "1 day")
+	for i := range backlog { // the first one has waited longest
+		set(waiting[i], "next_attempt_at", fmt.Sprintf("%d minutes", 100-i))
+	}
+	set(waiting[backlog], "next_attempt_at", "-1 hour") // not due yet
+	set(leased[0].ID, "lease_until", "1 minute")
+	set(leased[1].ID, "lease_until", "5 minutes")
+	// leased[2] still has its lease, however long ago it became due.
+	set(leased[2].ID, "next_attempt_at", "1 day")
 
-	var got []string
-	for _, n := range []int{3, 10} { // the limit counts both kinds together
-		for _, m := range claim(t, q, n) {
+	for _, step := range []struct {
+		n    int
+		want []string
+	}{
+		{1, []string{leased[1].ID}},
+		{4, append([]string{leased[0].ID}, waiting[:3]...)},
+		{100, waiting[3:backlog]},
+		{100, nil},
+	} {
+		var got []string
+		for _, m := range claim(t, q, step.n) {
 			got = append(got, m.ID)
 		}
-		if n == 3 && len(got) != 3 {
-			t.Fatalf("Claim(3) returned %d messages", len(got))
+		if !slices.Equal(got, step.want) {
+			t.Errorf("Claim(%d) returned %v, want %v", step.n, got, step.want)
 		}
 	}
-	if want := []string{waiting[0], leased[0].ID, waiting[1], waiting[2]}; !slices.Equal(got, want) {
-		t.Errorf("claimed %v, want %v", got, want)
+}
+
+// Claim: a message that crashes every worker comes back before the others each
+// time, but only until its attempts are used up.
+func TestMessageThatCrashesEveryWorkerEnds(t *testing.T) {
+	q, pool := setup(t, 2)
+	bad := claimOne(t, q)
+	for attempt := 1; ; attempt++ {
+		begin(t, q, bad, queue.Go)
+		expireLease(t, pool, bad)
+		if attempt == q.MaxAttempts {
+			break
+		}
+		again := claimOne(t, q)
+		if again.ID != bad.ID {
+			t.Fatalf("after %d crashes, the message that waits came first", attempt)
+		}
+		bad = again
+	}
+
+	if messages := claim(t, q, 1); len(messages) != 0 {
+		t.Errorf("claimed a message with %d attempts", messages[0].Attempts)
+	}
+	if r := read(t, pool, bad.ID); r.state != "unknown" || r.reason != "attempts_used_up" {
+		t.Errorf("after %d crashes: %q because of %q, want unknown and attempts_used_up", q.MaxAttempts, r.state, r.reason)
+	}
+	if next := claimOne(t, q); next.ID == bad.ID {
+		t.Error("the message that has ended was claimed again")
 	}
 }
 

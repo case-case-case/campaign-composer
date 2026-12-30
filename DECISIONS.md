@@ -130,7 +130,7 @@ The data can change after the review. Someone with a longer name may have joined
 
 **Why:** an example. A worker sends a message and crashes. The lease runs out, and another worker claims the message with a new token. The first attempt is counted and has no answer. If the provider refuses the second attempt, the message ends as `unknown`. `failed` would say that the provider took none of the attempts, and somebody might send it again to a person who already has it. If the first worker was only frozen, its old token can't overwrite the result.
 
-**Cost:** somebody has to look into `unknown` messages, because the app can't. The messages of a crashed worker wait until their lease has run out, and then behind those that have been due for longer. In a large campaign, nearly everything else is sent first. A worker that freezes between the last check and the request can still send after its lease has run out. Then only the provider's idempotency key prevents a second delivery.
+**Cost:** somebody has to look into `unknown` messages, because the app can't. The messages of a crashed worker wait for up to 60 seconds, until their lease has run out. Then they come first, unless the channel is paused just then. One that crashes every worker ends after 8 attempts. A worker that freezes between the last check and the request can still send after its lease has run out. Then only the provider's idempotency key prevents a second delivery.
 
 ## 13. A brief becomes a draft in two model calls, with one second attempt each
 

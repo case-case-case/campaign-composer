@@ -52,11 +52,22 @@ func finalState(rejections, otherwise string) string {
 	return `CASE WHEN attempts > ` + rejections + ` THEN 'unknown' ELSE '` + otherwise + `' END`
 }
 
-// Claim leases up to n messages that are due, or whose lease has expired, to
-// the caller, oldest first. It ends the ones that have no attempts left and
-// doesn't return them, so fewer than n doesn't mean that nothing else is due.
+// Claim leases up to n messages to the caller: first those whose lease has
+// expired, then those that are due, and the oldest of each kind first. It ends the
+// ones that have no attempts left and doesn't return them, so fewer than n doesn't
+// mean that nothing else is due.
 func (q *Queue) Claim(ctx context.Context, ch channel.Channel, n int) ([]Message, error) {
-	// waiting and expired are separate so that each can use its partial index.
+	// Expired leases come first, however long the others have been due. Their
+	// messages have been under way the longest, and behind the backlog of a large
+	// campaign they would wait until nearly all of it is sent.
+	//
+	// They can't hold up the others for long. Only a claimed message has a lease,
+	// so there are never more of them than the stopped workers had in hand, and
+	// each comes back only when a new lease has run out. A message that crashes
+	// every worker does that at most MaxAttempts times, because each attempt is
+	// counted before its request. Then it ends here.
+	//
+	// expired and waiting are separate so that each can use its partial index.
 	// Together they may lock more than n rows. Those that due leaves out are free
 	// again when the statement ends.
 	//
@@ -64,16 +75,16 @@ func (q *Queue) Claim(ctx context.Context, ch channel.Channel, n int) ([]Message
 	// so no lease is taken early. If a row has changed since the statement began,
 	// Postgres checks the conditions again on its newest version.
 	rows, err := q.Pool.Query(ctx, `
-		WITH waiting AS (
-			SELECT id, attempts AS used, next_attempt_at AS since FROM messages
-			WHERE channel = $1 AND state = 'pending' AND next_attempt_at <= now()
-			ORDER BY next_attempt_at LIMIT $2 FOR UPDATE SKIP LOCKED
-		), expired AS (
-			SELECT id, attempts AS used, lease_until AS since FROM messages
+		WITH expired AS (
+			SELECT id, attempts AS used, 1 AS turn, lease_until AS since FROM messages
 			WHERE channel = $1 AND state = 'sending' AND lease_until <= now()
 			ORDER BY lease_until LIMIT $2 FOR UPDATE SKIP LOCKED
+		), waiting AS (
+			SELECT id, attempts AS used, 2 AS turn, next_attempt_at AS since FROM messages
+			WHERE channel = $1 AND state = 'pending' AND next_attempt_at <= now()
+			ORDER BY next_attempt_at LIMIT $2 FOR UPDATE SKIP LOCKED
 		), due AS (
-			SELECT * FROM waiting UNION ALL SELECT * FROM expired ORDER BY since LIMIT $2
+			SELECT * FROM expired UNION ALL SELECT * FROM waiting ORDER BY turn, since LIMIT $2
 		), ended AS (
 			UPDATE messages m SET state = `+finalState("rejections", "failed")+`,
 				lease_token = NULL, lease_until = NULL, last_error = $5
@@ -82,10 +93,10 @@ func (q *Queue) Claim(ctx context.Context, ch channel.Channel, n int) ([]Message
 			UPDATE messages m SET state = 'sending',
 				lease_token = gen_random_uuid(), lease_until = clock_timestamp() + $3::interval
 			FROM due WHERE m.id = due.id AND due.used < $4
-			RETURNING m.*, due.since
+			RETURNING m.*, due.turn, due.since
 		)
 		SELECT id, campaign_id, recipient, subject, body, lease_token, channel, attempts, rejections
-		FROM claimed ORDER BY since`,
+		FROM claimed ORDER BY turn, since`,
 		ch, n, q.Lease, q.MaxAttempts, reasonUsedUp)
 	if err != nil {
 		return nil, fmt.Errorf("claim messages: %w", err)
