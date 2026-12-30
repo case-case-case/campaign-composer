@@ -1,5 +1,7 @@
 # Smart Campaign Composer Implementation Plan
 
+> This is the plan as it stood on 2026-12-29. The boxes weren't ticked during the work. `README.md` describes what was built.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Turn a marketer's Turkish brief into a reviewed SMS and email campaign, send it safely through a mock provider, and show progress live.

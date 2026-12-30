@@ -18,8 +18,8 @@ Subagents have their own files in subfolders. They are copied with:
 sh scripts/collect-sessions.sh -m <word file> -o ai-sessions/logs <session folder>...
 ```
 
-- A session folder is a folder with `.jsonl` files. The planning conversation is
-  stored under a different project folder, so it is passed as well.
+- A session folder is a folder with `.jsonl` files. The planning conversation and
+  the building are in the same one. Several folders can be passed.
 - Every `.jsonl` below a session folder is copied, keeping the subfolders. Nothing
   else is copied; the script says how many other files it left out.
 - The word file has one word or phrase per line that must not be published, such
