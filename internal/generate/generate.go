@@ -102,7 +102,8 @@ var advice = map[failure]string{
 	invalidOutput: "Yapay zekâ kullanılabilir bir sonuç üretemedi. Tekrar deneyin ya da isteği daha açık yazın.",
 	refused:       "Yapay zekâ bu isteği yanıtlamayı kabul etmedi. İsteği değiştirip tekrar deneyin.",
 	cutOff:        "Yapay zekânın yanıtı çok uzadığı için yarıda kesildi. Tekrar deneyin ya da isteği kısaltın.",
-	unavailable:   "Yapay zekâya şu anda ulaşılamıyor. Biraz sonra tekrar deneyin.",
+	unavailable: "Yapay zekâya şu anda ulaşılamıyor. Biraz sonra tekrar deneyin. " +
+		"Sorun sürerse API anahtarı yanlış olabilir; nedeni sunucunun günlüğünde yazar.",
 	conflict: "Kampanya bu arada değişti ya da onaylandı, bu yüzden yeni sonuç kaydedilmedi. " +
 		"Kampanyanın son halini kontrol edin.",
 	noAudience: "Hedef kitle henüz belli değil. Önce hedef kitleyi oluşturun.",

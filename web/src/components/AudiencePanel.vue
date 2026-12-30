@@ -26,6 +26,7 @@ const problem = computed(() => {
   return draft.refused.value.rule ?? reported?.message
 })
 const rule = computed(() => draft.form.rule)
+const cityMissing = computed(() => rule.value?.conditions.some((c) => c.kind === 'city' && c.values.length === 0))
 const state = computed(() => draft.stateOf('rule'))
 const settled = computed(() => state.value === 'saved')
 const instead = computed(() => {
@@ -129,7 +130,10 @@ const channels = computed(() => (props.live ? props.live.segment?.channels : dra
 
         <p v-if="problem" :id="problemId" class="problem">
           {{ problem }}
-          <template v-if="draft.refused.value.rule">Sayılar tam sayı olmalı, gün sayısı 1 ile 365 arasında.</template>
+          <template v-if="draft.refused.value.rule">
+            <template v-if="cityMissing">En az bir şehir seçin.</template>
+            Sayılar tam sayı, gün sayısı 1 ile 365 arasında olmalı.
+          </template>
         </p>
         <p v-if="canUndo">
           Koşul kaldırıldı.
@@ -154,7 +158,10 @@ const channels = computed(() => (props.live ? props.live.segment?.channels : dra
         <p v-if="state === 'saving'" class="quiet">Kişi sayısı güncelleniyor.</p>
         <p v-else-if="state === 'unsaved'" class="quiet">Koşullar kaydedilince kişiler yeniden sayılır.</p>
         <template v-else>
-          <p><strong class="count">{{ formatNumber(counts.matching) }} kişi</strong> bu koşullara uyuyor.</p>
+          <p v-if="!live && lines.length === 0">
+            Koşul yok: <strong class="count">{{ formatNumber(counts.matching) }} kişinin</strong> tamamı seçili.
+          </p>
+          <p v-else><strong class="count">{{ formatNumber(counts.matching) }} kişi</strong> bu koşullara uyuyor.</p>
           <p class="outcome">
             Onaylarsanız
             <template v-if="channels.includes('sms')"><strong class="count">{{ formatNumber(counts.sms) }} kişiye SMS</strong></template>

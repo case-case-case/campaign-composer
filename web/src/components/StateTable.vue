@@ -3,6 +3,7 @@ import { computed, reactive, useTemplateRef } from 'vue'
 import type { Channel, MessageState, Totals } from '../api'
 import { formatNumber } from '../format'
 import { keepFocus } from '../keepFocus'
+import { capital, channelNames } from '../names'
 import { formatClock, stateMeanings, stateNames, stateOrder, sumOf, totalOf } from '../trackingWords'
 import StateMark from './StateMark.vue'
 
@@ -36,7 +37,7 @@ keepFocus(table, [() => props.totals], (lost) => document.getElementById(lost.ge
     <thead>
       <tr>
         <th scope="col"><span class="sr-only">Durum</span></th>
-        <th v-for="channel in channels" :key="channel" scope="col">{{ channel === 'sms' ? 'SMS' : 'E-posta' }}</th>
+        <th v-for="channel in channels" :key="channel" scope="col">{{ capital(channelNames[channel]) }}</th>
       </tr>
     </thead>
     <tbody>

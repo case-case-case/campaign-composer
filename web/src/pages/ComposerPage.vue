@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
-import { ApiError, messageOf, type Channel, type Sample } from '../api'
+import { ApiError, channelOrder, messageOf, textFields, type Channel, type Sample, type Scope } from '../api'
 import ApprovalPanel from '../components/ApprovalPanel.vue'
 import AudiencePanel from '../components/AudiencePanel.vue'
 import BriefForm from '../components/BriefForm.vue'
@@ -18,6 +18,7 @@ import { useMeta } from '../composables/useMeta'
 import { useQuestion } from '../composables/useQuestion'
 import { goTo } from '../goTo'
 import { takeCreated } from '../justCreated'
+import { canonical } from '../same'
 
 const props = defineProps<{ id: string }>()
 const router = useRouter()
@@ -35,7 +36,7 @@ const person = ref(0) // whose messages the previews show
 
 const locked = computed(() => running.value || applying.value || loadError.value !== null)
 const approved = computed(() => campaign.value?.status === 'approved')
-const hasText = computed(() => [form.sms_body, form.email_subject, form.email_body].some((text) => text !== ''))
+const hasText = computed(() => textFields.some((field) => form[field] !== ''))
 const samples = computed(() => review.value?.samples ?? [])
 const sample = computed(() => samples.value[Math.min(person.value, samples.value.length - 1)])
 const personName = (s: Sample) => `${s.first_name || 'Adı kayıtlı değil'}, ${s.city}`
@@ -72,7 +73,7 @@ const writesText = computed(() => running.value && generator.step.value === 'tex
 async function load() {
   void loadMeta()
   await draft.load()
-  if (takeCreated(props.id) && campaign.value && !campaign.value.rule) void generator.start('all')
+  if (takeCreated(props.id) && campaign.value && !campaign.value.rule) void generate('all')
 }
 onMounted(load)
 
@@ -107,6 +108,39 @@ watch([loadError, () => campaign.value?.brief], ([error]) => {
 
 /* Generating ----------------------------------------------------------------- */
 
+/** The conditions for which the text was last written or edited. */
+const writtenFor = ref('')
+const noteAudience = () => (writtenFor.value = canonical(form.rule))
+watch(textFields.map((field) => () => form[field]), noteAudience)
+const outdated = computed(() => hasText.value && !running.value && writtenFor.value !== canonical(form.rule))
+
+async function generate(what: Scope) {
+  if (await generator.start(what)) noteAudience() // also if it is the same text again
+}
+
+// The text appears below what the marketer is looking at. Whoever has scrolled or
+// has gone to something else since the start isn't taken away from there. The
+// position of the page doesn't tell: the browser moves it too when the page gets
+// shorter or longer. The button that only writes the text anew is there already.
+const messages = useTemplateRef('messages')
+let mayMove = false
+let focus: Element | null = null // at the start
+watch(running, (now) => {
+  mayMove = now && generator.part.value === 'all'
+  focus = document.activeElement
+}, { flush: 'post' })
+watch(writesText, (now) => {
+  if (!now || !mayMove) return
+  if (document.activeElement !== focus && document.activeElement !== document.body) return
+  const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  messages.value?.scrollIntoView({ block: 'start', behavior: still ? 'instant' : 'smooth' })
+}, { flush: 'post' })
+
+const stay = () => void (mayMove = false)
+const signs = ['wheel', 'touchmove', 'keydown', 'pointerdown']
+onMounted(() => signs.forEach((sign) => window.addEventListener(sign, stay, { passive: true })))
+onBeforeUnmount(() => signs.forEach((sign) => window.removeEventListener(sign, stay)))
+
 async function submitBrief() {
   if (locked.value) return
   briefProblem.value = ''
@@ -114,16 +148,16 @@ async function submitBrief() {
   if (briefChanged.value) {
     if (audience && !(await asked.ask({
       title: 'Yeni istek uygulansın mı?',
-      words: 'Şimdiki hedef kitle, koşullarda yaptığınız değişiklikler ve mesaj metinleri silinir. Hepsi yeni isteğe göre oluşturulur.',
+      words: 'Şimdiki hedef kitle, koşullarda yaptığınız değişiklikler ve mesaj metinleri silinir. Hedef kitle yeni isteğe göre belirlenir, metinler yeniden yazılır.',
       confirm: 'Uygula ve oluştur',
     }))) return
     if (!(await applyBrief())) return
   } else if (audience && (draft.edited.audience || (draft.edited.text && hasText.value)) && !(await asked.ask({
     title: 'Hepsi yeniden oluşturulsun mu?',
-    words: 'Hedef kitle ve mesaj metinleri baştan oluşturulur. Elle yaptığınız değişiklikler kaybolur.',
+    words: 'Hedef kitle yeniden belirlenir, mesaj metinleri baştan yazılır. Elle yaptığınız değişiklikler kaybolur.',
     confirm: 'Yeniden oluştur',
   }))) return
-  await generator.start('all')
+  await generate('all')
 }
 
 /** What to say at the brief if it wasn't applied. A conflict has its own notice. */
@@ -156,7 +190,7 @@ async function rewrite() {
     words: 'SMS ve e-posta metni yeniden yazılır. Elle yaptığınız değişiklikler kaybolur.',
     confirm: 'Metinleri değiştir',
   }))) return
-  await generator.start('messages')
+  await generate('messages')
 }
 
 /* Leaving -------------------------------------------------------------------- */
@@ -238,19 +272,23 @@ const { saving: savesFirst } = useLeaving(asked, unsaved, saveBeforeLeaving, dra
       <template v-if="campaign.rule || writesText">
         <div class="row">
           <div class="row__write stack">
-            <h2>Mesajlar</h2>
+            <h2 ref="messages">Mesajlar</h2>
             <p v-if="!hasText && !running" class="note">
-              Bu hedef kitle için henüz mesaj metni yok. Yeniden oluşturabilir ya da aşağıya kendiniz yazabilirsiniz.
+              Bu hedef kitle için henüz mesaj metni yok. Yeniden yazdırabilir ya da aşağıya kendiniz yazabilirsiniz.
+            </p>
+            <p v-if="outdated" class="note">
+              Bu metin önceki hedef kitleye göre yazıldı. Yeniden okuyun ya da yeniden yazdırın.
             </p>
             <p class="quiet">
               Metinde <code v-pre>{{first_name}}</code> yerine alıcının adı, <code v-pre>{{city}}</code> yerine şehri gelir.
             </p>
             <button type="button" class="button button--second" :aria-disabled="locked || undefined" @click="rewrite">
-              Mesajları yeniden oluştur
+              Metinleri yeniden yazdır
             </button>
           </div>
           <div class="row__result stack">
-            <GenerateStatus v-if="generator.part.value === 'messages'" :generator="generator" />
+            <!-- Why the writing failed is said here too: the page may have gone here by itself. -->
+            <GenerateStatus v-if="generator.part.value === 'messages' || (!running && generator.step.value === 'text')" :generator="generator" />
             <fieldset v-if="samples.length > 0 && !running">
               <legend class="label">Gerçek alıcılarla önizleme</legend>
               <p v-if="peopleHint" class="quiet">{{ peopleHint }}</p>
@@ -263,7 +301,7 @@ const { saving: savesFirst } = useLeaving(asked, unsaved, saveBeforeLeaving, dra
           </div>
         </div>
 
-        <div v-for="channel in (['sms', 'email'] as const)" :key="channel" class="row" :class="{ 'row--last': channel === 'email' }">
+        <div v-for="channel in channelOrder" :key="channel" class="row" :class="{ 'row--last': channel === 'email' }">
           <MessageEditor
             class="row__write"
             :draft="draft"

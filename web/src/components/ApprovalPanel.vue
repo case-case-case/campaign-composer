@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, toRef, useTemplateRef, watch } from 'vue'
+import { channelOrder } from '../api'
 import { useApproval } from '../composables/useApproval'
 import type { Draft } from '../composables/useDraft'
 import { formatNumber } from '../format'
 import { goTo } from '../goTo'
+import { channelNames } from '../names'
 import ConfirmDialog from './ConfirmDialog.vue'
 
 const props = defineProps<{ draft: Draft; running: boolean; leaving?: boolean }>()
@@ -17,14 +19,14 @@ const title = useTemplateRef('title')
 const open = ref(false) // a wide window always shows the list
 
 /** The button that was pressed can be disabled now, and has lost the focus then. */
-async function keepFocus(action: () => Promise<void>) {
+async function thenFocus(action: () => Promise<void>) {
   await action()
   await nextTick()
   if (!asking.value && document.activeElement === document.body) title.value?.focus()
 }
 
 const state = computed(() => {
-  if (props.running) return 'Mesajlar oluşturulurken onaylanamaz'
+  if (props.running) return 'Taslak hazırlanırken onaylanamaz'
   if (draft.saveState.value === 'saving') return 'Değişiklikler denetleniyor'
   if (reasons.value.length > 0) return `Henüz onaylanamaz: ${reasons.value.length} sorun var`
   if (missing.value.length > 0) return `Önce ${missing.value.length} kutuyu işaretleyin`
@@ -53,10 +55,8 @@ const saving = computed(() => {
 const outcome = computed(() => {
   const counts = draft.review.value?.counts
   if (!counts || !draft.campaign.value?.rule || props.running) return []
-  return [
-    ...(draft.form.channels.includes('sms') ? [`${formatNumber(counts.sms)} SMS`] : []),
-    ...(draft.form.channels.includes('email') ? [`${formatNumber(counts.email)} e-posta`] : []),
-  ]
+  const channels = channelOrder.filter((channel) => draft.form.channels.includes(channel))
+  return channels.map((channel) => `${formatNumber(counts[channel])} ${channelNames[channel]}`)
 })
 const people = computed(() => {
   const states = [draft.stateOf('rule'), draft.stateOf('channels')]
@@ -112,7 +112,7 @@ const hasList = computed(() => !props.running && reasons.value.length + confirma
           <template v-for="(part, index) in outcome" :key="part"><template v-if="index > 0">, </template><span class="count">{{ part }}</span></template>
         </strong>
       </p>
-      <button type="button" class="button" data-testid="approve" :disabled="!ready" @click="keepFocus(ask)">Onayla ve gönder</button>
+      <button type="button" class="button" data-testid="approve" :disabled="!ready" @click="thenFocus(ask)">Onayla ve gönder</button>
     </div>
 
     <ConfirmDialog
@@ -121,7 +121,7 @@ const hasList = computed(() => !props.running && reasons.value.length + confirma
       :confirm="busy ? 'Onaylanıyor' : 'Onayla ve gönder'"
       :busy="busy"
       test-id="confirm-approve"
-      @confirm="keepFocus(confirm)"
+      @confirm="thenFocus(confirm)"
       @cancel="cancel"
     >
       <p>

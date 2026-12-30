@@ -78,7 +78,7 @@ describe('TrackingPage: totals', () => {
   })
 
   it.each([
-    ['throttled', 'Sağlayıcı yavaşlatma istedi'],
+    ['throttled', 'Sağlayıcı yavaşlamamızı istedi'],
     ['unreachable', 'Sağlayıcıya ulaşılamıyor'],
   ])('says why it is waiting: %s', async (reason, words) => {
     const { page } = await openTracking()
@@ -143,11 +143,15 @@ describe('TrackingPage: totals', () => {
   it('says so when the numbers do not add up to the messages that were created', async () => {
     const { page } = await openTracking()
     await send(sending())
-    expect(page.text()).not.toContain('denetleniyor')
+    const words = 'Toplam, oluşturulan mesaj sayısıyla aynı değil.'
+    expect(page.text()).not.toContain('aynı değil')
     await send(sending({ sent: 170 }))
-    expect(page.text()).toContain('sayılar denetleniyor')
+    expect(page.text()).toContain(words)
+    expect(page.text()).not.toContain('denetleniyor') // nobody does
     await send(sending())
-    expect(page.text()).not.toContain('denetleniyor')
+    expect(page.text()).not.toContain('aynı değil')
+    await send(completed({ sent: 232 }))
+    expect(page.text()).toContain(words)
   })
 
   it('shows the reasons in words, and a new code as it is', async () => {
@@ -161,9 +165,9 @@ describe('TrackingPage: totals', () => {
     const problems = page.get('[data-testid="problems"]').text()
     expect(problems).toMatch(/Sağlayıcıda hata oluştu.*4 SMS.*http_503/)
     expect(problems).toMatch(/solar_flare.*2 e-posta/)
-    expect(problems).not.toContain('en fazla 10')
+    expect(problems).not.toContain('listelenir')
     await send(sending({}, {}, Array.from({ length: 10 }, (_, n) => ({ channel: 'sms' as const, reason: `http_${500 + n}`, count: 1 }))))
-    expect(page.get('[data-testid="problems"]').text()).toContain('en fazla 10')
+    expect(page.get('[data-testid="problems"]').text()).toContain('En sık görülen 10 sorun listelenir.')
   })
 
   it('keeps the problems below the recipients, which would jump otherwise', async () => {
@@ -384,6 +388,32 @@ describe('TrackingPage: recipients', () => {
     expect(page.text()).toContain('Sayfa 2 / 3')
   })
 
+  it('asks once for a page, however often the button is pressed until it is there', async () => {
+    const { api, page } = await openTracking(fresh())
+    const slow = later()
+    api.next.list.push(() => slow.reply({} as never))
+    await button(page, 'Sonraki').trigger('click')
+    await flushPromises()
+    await button(page, 'Sonraki').trigger('click')
+    await flushPromises()
+    slow.fail()
+    await flushPromises()
+    expect(api.lists).toEqual(['', '?page=2'])
+    expect(page.text()).toContain('Liste yüklenemedi')
+
+    // The next attempt after a failure is one too.
+    const again = later()
+    api.next.list.push(() => again.reply({} as never))
+    await button(page, 'Sonraki').trigger('click')
+    await flushPromises()
+    await button(page, 'Sonraki').trigger('click')
+    await flushPromises()
+    again.answer(json({ messages: [message(4)], page: 2, pages: 3, total: 7 }))
+    await flushPromises()
+    expect(api.lists).toEqual(['', '?page=2', '?page=2'])
+    expect(page.text()).toContain('Sayfa 2 / 3')
+  })
+
   it('reads out what a filter has found', async () => {
     const { api, page } = await openTracking(fresh())
     expect(said(page)).toBe('')
@@ -537,7 +567,7 @@ describe('TrackingPage: opting out', () => {
     await flushPromises()
     await flushPromises()
     expect(api.consents).toHaveLength(1)
-    expect(optOut(page).text()).toContain('geri al')
+    expect(optOut(page).text()).toContain('Yeniden ekle (simülasyon)')
   })
 
   it('does not bring back an older state of the row', async () => {
@@ -552,7 +582,7 @@ describe('TrackingPage: opting out', () => {
     await flushPromises()
     expect(rows(page)[0]!.text()).toContain('son durumu alınamadı')
     expect(rows(page)[0]!.text()).toContain('Kabul edildi')
-    expect(optOut(page).text()).toContain('geri al')
+    expect(optOut(page).text()).toContain('Yeniden ekle (simülasyon)')
   })
 
   it('lets a click go before the people that it follows', async () => {
@@ -573,7 +603,7 @@ describe('TrackingPage: opting out', () => {
   it('takes the withdrawal back', async () => {
     const { api, page } = await openTracking([message(1, { consent: false })])
     await send(sending())
-    expect(optOut(page).text()).toContain('geri al')
+    expect(optOut(page).text()).toContain('Yeniden ekle (simülasyon)')
     await optOut(page).trigger('click')
     await flushPromises()
     expect(api.consents[0]?.body).toEqual({ granted: true })

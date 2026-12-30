@@ -1,5 +1,5 @@
 import { vi } from 'vitest'
-import type { CampaignAnswer, Edit, Meta, Review } from '../api'
+import { noText, textFields, type CampaignAnswer, type Edit, type Meta, type Review } from '../api'
 
 /** One request that the page has sent. */
 export interface Call {
@@ -107,11 +107,11 @@ export function fakeApi(start: CampaignAnswer) {
         if (revision !== campaign.revision || campaign.status !== 'draft') return conflict()
         if (edit.brief !== undefined) {
           Object.assign(campaign, { brief: edit.brief, rule: null, unsupported: [] })
-          campaign.draft = { sms_body: '', email_subject: '', email_body: '' }
+          campaign.draft = { ...noText }
         }
         if (edit.rule) campaign.rule = edit.rule
         if (edit.channels) campaign.channels = edit.channels
-        for (const field of ['sms_body', 'email_subject', 'email_body'] as const) {
+        for (const field of textFields) {
           const text = edit[field]
           if (text !== undefined) campaign.draft[field] = text.trim()
         }

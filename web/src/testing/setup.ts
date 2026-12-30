@@ -15,6 +15,7 @@ HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
 }
 Element.prototype.scrollIntoView ??= () => {}
 window.scrollTo = () => {}
+window.matchMedia ??= () => ({ matches: false }) as MediaQueryList
 // A stream on which nothing ever arrives. FakeEvents stands in for a real one.
 globalThis.EventSource ??= class extends EventTarget {
   close() {}

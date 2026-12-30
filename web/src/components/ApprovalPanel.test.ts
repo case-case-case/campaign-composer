@@ -57,7 +57,7 @@ describe('ApprovalPanel', () => {
   it('is disabled while running, and says why', async () => {
     const { panel, approve } = await open(finished(), { running: true })
     expect(approve.element.disabled).toBe(true)
-    expect(panel.text()).toContain('oluşturulurken onaylanamaz')
+    expect(panel.text()).toContain('Taslak hazırlanırken onaylanamaz')
   })
 
   it('is disabled while a change of the brief is not applied', async () => {

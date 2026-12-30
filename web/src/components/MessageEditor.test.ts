@@ -117,9 +117,10 @@ describe('MessageEditor', () => {
     expect(editor.text()).toContain('En az bir kanal açık kalmalı')
   })
 
-  it('has a label for every field', async () => {
+  it('has a label for every field, with the name that the text has everywhere', async () => {
     const { editor } = await open(finished(), { channel: 'email' })
     await flushPromises()
+    expect(editor.get('label[for=email_subject]').text()).toBe('E-posta konusu')
     for (const input of editor.findAll('input, textarea')) {
       expect((input.element as HTMLInputElement).labels).toHaveLength(1)
     }

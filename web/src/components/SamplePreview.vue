@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { Channel, DraftText, Sample } from '../api'
+import { capital, channelNames, textNames } from '../names'
 
 /**
  * What one real recipient gets, in the words of the server. `draft` is the text
@@ -28,15 +29,15 @@ const state = computed(() => {
       <span v-if="hint">({{ hint }})</span>
     </figcaption>
     <div class="screen">
-      <p v-if="state === 'unwritten'" class="none">{{ channel === 'sms' ? 'SMS' : 'E-posta' }} metni henüz yok.</p>
+      <p v-if="state === 'unwritten'" class="none">{{ capital(channelNames[channel]) }} metni henüz yok.</p>
       <p v-else-if="state === 'nobody'" class="none">Önizlenecek bir alıcı yok.</p>
       <p v-else-if="state === 'unreached'" class="none">
-        {{ name }} {{ channel === 'sms' ? 'SMS' : 'e-posta' }} almaya izin vermemiş. Bu kişiye
-        {{ channel === 'sms' ? 'SMS' : 'e-posta' }} gitmeyecek.
+        {{ name }} {{ channelNames[channel] }} almaya izin vermemiş. Bu kişiye
+        {{ channelNames[channel] }} gitmeyecek.
       </p>
       <p v-else-if="channel === 'sms'" class="bubble">{{ sample!.sms_body }}</p>
       <template v-else>
-        <p class="subject">{{ sample!.email_subject || 'Konu henüz yok' }}</p>
+        <p class="subject">{{ sample!.email_subject || `${capital(textNames.email_subject)} henüz yok` }}</p>
         <p class="body">{{ sample!.email_body || 'Metin henüz yok' }}</p>
       </template>
     </div>

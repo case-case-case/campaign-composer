@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, useId } from 'vue'
 import type { Conflict } from '../composables/useDraft'
+import { textNames } from '../names'
 
 /**
  * The campaign has changed under the page. It names what we had there and shows
@@ -15,9 +16,7 @@ const names: Record<Conflict['changed'][number], string> = {
   brief: 'kampanya isteği',
   rule: 'hedef kitle',
   channels: 'kanallar',
-  sms_body: 'SMS metni',
-  email_subject: 'e-posta konusu',
-  email_body: 'e-posta metni',
+  ...textNames,
 }
 const lost: Record<Conflict['parts'][number], string> = {
   rule: 'Hedef kitledeki değişikliğiniz uygulanmadı.',

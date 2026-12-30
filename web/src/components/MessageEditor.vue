@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { Channel, DraftText, Meta, TextField } from '../api'
+import { channelOrder, type Channel, type DraftText, type Meta, type TextField } from '../api'
 import type { Draft } from '../composables/useDraft'
 import { formatNumber } from '../format'
+import { capital, channelNames, textNames } from '../names'
 
 /** `streamed` is a text that is arriving now. Nothing of it is saved. */
 const props = defineProps<{
@@ -14,15 +15,14 @@ const props = defineProps<{
 }>()
 
 const { draft } = props
-const order: Channel[] = ['sms', 'email']
-const name = props.channel === 'sms' ? 'SMS' : 'e-posta'
+const name = channelNames[props.channel]
 
 const on = computed(() => draft.form.channels.includes(props.channel))
 const isLast = computed(() => on.value && draft.form.channels.length === 1)
 
 function toggle(event: Event) {
   const wanted = (event.target as HTMLInputElement).checked
-  draft.save({ channels: order.filter((c) => (c === props.channel ? wanted : draft.form.channels.includes(c))) })
+  draft.save({ channels: channelOrder.filter((c) => (c === props.channel ? wanted : draft.form.channels.includes(c))) })
 }
 
 /** The numbers are about the people, so they depend on the conditions too. */
@@ -30,17 +30,17 @@ const audience = computed(() => draft.stateOf('rule'))
 
 const fields = computed(() =>
   props.channel === 'sms'
-    ? [describe('sms_body', 'SMS metni', props.limits?.sms)]
-    : [describe('email_subject', 'Konu', props.limits?.subject), describe('email_body', 'E-posta metni', props.limits?.email_body)],
+    ? [describe('sms_body', props.limits?.sms)]
+    : [describe('email_subject', props.limits?.subject), describe('email_body', props.limits?.email_body)],
 )
 
-function describe(field: TextField, label: string, limit: number | undefined) {
+function describe(field: TextField, limit: number | undefined) {
   const review = draft.review.value
   const problems = (review?.problems ?? []).filter((p) => p.field === field)
   const messages = [draft.refused.value[field], ...problems.map((p) => p.message)].filter((m) => m !== undefined)
   return {
     field,
-    label,
+    label: capital(textNames[field]),
     messages: props.streamed ? [] : messages,
     size: size(field, limit),
     describedBy: [`${field}-size`, ...(messages.length > 0 ? [`${field}-problems`] : [])].join(' '),
@@ -75,7 +75,7 @@ const valueOf = (field: TextField) => (props.streamed ?? draft.form)[field]
 <template>
   <section class="stack" :aria-labelledby="`${channel}-title`">
     <div class="head">
-      <h3 :id="`${channel}-title`">{{ channel === 'sms' ? 'SMS' : 'E-posta' }}</h3>
+      <h3 :id="`${channel}-title`">{{ capital(name) }}</h3>
       <label class="check">
         <input :id="`channel-${channel}`" type="checkbox" :checked="on" :disabled="locked || isLast" @change="toggle" />
         <span>Bu kampanyada {{ name }} gönder</span>

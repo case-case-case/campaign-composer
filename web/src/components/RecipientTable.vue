@@ -2,6 +2,7 @@
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
+  channelOrder,
   filterQuery,
   type Channel,
   type Message,
@@ -13,7 +14,8 @@ import {
 import { isAwaited, useRecipients } from '../composables/useRecipients'
 import { formatNumber } from '../format'
 import { keepFocus } from '../keepFocus'
-import { channelNames, channelOrder, consentWords, formatClock, reasonWords, stateNames, stateOrder } from '../trackingWords'
+import { capital, channelNames } from '../names'
+import { consentWords, formatClock, reasonWords, stateNames, stateOrder } from '../trackingWords'
 import StateMark from './StateMark.vue'
 
 /** Who gets the messages, one page at a time. The filters are in the address. */
@@ -84,9 +86,9 @@ watch(settled, () => {
 
 async function turnTo(page: number) {
   if (page < 1 || page > (list.value?.pages ?? 1)) return
-  // The address already has a page that couldn't be loaded.
-  if (page === filter.value.page) void ask()
-  else await choose({ page })
+  // The address already has a page that is being loaded, or that couldn't be.
+  if (page !== filter.value.page) await choose({ page })
+  else if (problem.value && !loading.value) void ask()
   await nextTick()
   title.value?.scrollIntoView({ block: 'start' })
   title.value?.focus({ preventScroll: true })
@@ -149,8 +151,7 @@ keepFocus(section, [list, problem], () => title.value)
               @change="choose({ channel: ($event.target as HTMLSelectElement).value as Channel | '' })"
             >
               <option value="">Hepsi</option>
-              <option value="sms">SMS</option>
-              <option value="email">E-posta</option>
+              <option v-for="channel in channels" :key="channel" :value="channel">{{ capital(channelNames[channel]) }}</option>
             </select>
           </div>
         </div>
@@ -195,7 +196,7 @@ keepFocus(section, [list, problem], () => title.value)
                   {{ nameOf(m) }}
                   <span class="quiet">{{ m.recipient }}</span>
                 </td>
-                <td role="cell" class="channel">{{ m.channel === 'sms' ? 'SMS' : 'E-posta' }}</td>
+                <td role="cell" class="channel">{{ capital(channelNames[m.channel]) }}</td>
                 <td role="cell" class="state">
                   <span class="name"><StateMark :state="m.state" />{{ stateNames[m.state] }}</span>
                   <span v-if="detail(m)" class="quiet">{{ detail(m) }}</span>
@@ -208,7 +209,7 @@ keepFocus(section, [list, problem], () => title.value)
                     :aria-disabled="busy.has(m.id) || undefined"
                     @click="press(m)"
                   >
-                    {{ m.consent ? 'Bu kanaldan çıkar (simülasyon)' : 'Çıkarmayı geri al (simülasyon)'
+                    {{ m.consent ? 'Bu kanaldan çıkar (simülasyon)' : 'Yeniden ekle (simülasyon)'
                     }}<span class="sr-only">: {{ nameOf(m) }}, {{ channelNames[m.channel] }}</span>
                   </button>
                   <span v-if="busy.has(m.id)" class="quiet">Kaydediliyor.</span>

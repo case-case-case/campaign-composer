@@ -84,7 +84,7 @@ describe('useProgress', () => {
     await next(sending({ paused_reason: 'unreachable', per_second: 0 }, { pending: 0, retrying: 0, sending: 0, sent: 287 }))
     expect(phase.value).toBe('paused')
     for (let i = 0; i < 6; i++) await next(sending({}, { paused_reason: 'throttled' }))
-    expect(heard.at(-1)).toBe('E-posta gönderimine ara verildi: Sağlayıcı yavaşlatma istedi.')
+    expect(heard.at(-1)).toBe('E-posta gönderimine ara verildi: Sağlayıcı yavaşlamamızı istedi.')
   })
 
   it('tells about a lost connection, about the next one and about the end', async () => {
@@ -134,6 +134,26 @@ describe('useProgress', () => {
       'SMS ve e-posta gönderimine ara verildi: Sağlayıcıya ulaşılamıyor.',
       lost, back, lost, back,
     ])
+  })
+
+  it('takes an outage that it has told about for the same one after a lost connection', async () => {
+    const { next, connection, heard, phase } = setUp()
+    for (let i = 0; i < 6; i++) await next(down)
+    connection.value = 'reconnecting'
+    await pass(20_000)
+    await next(down)
+    expect(phase.value).toBe('paused')
+    expect(heard.join()).not.toContain('yeniden sürüyor')
+    expect(heard.filter((words) => words.includes('ara verildi'))).toHaveLength(1)
+  })
+
+  it('does not keep a short pause that was over when the connection came back', async () => {
+    const { next, connection, pauses } = setUp()
+    await next(sending({ paused_reason: 'throttled', per_second: 0 }))
+    connection.value = 'reconnecting'
+    await pass(20_000)
+    await next(gap)
+    expect(pauses.value).toEqual({ sms: '', email: '' })
   })
 
   it('does not tell about a lost connection or old numbers before there were any', async () => {

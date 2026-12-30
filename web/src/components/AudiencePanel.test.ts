@@ -59,6 +59,35 @@ describe('AudiencePanel', () => {
     expect(document.getElementById(days.attributes('aria-describedby')!)?.textContent).toContain('Koşullar geçersiz.')
   })
 
+  it('says what is wrong with a refused condition: first that no city is ticked, if none is', async () => {
+    const { api, panel } = await open()
+    const problem = () => panel.get('.problem').text().replace(/\s+/g, ' ')
+    const refuse = () => apiError(400, 'bad_input', 'Sorun var.', { problems: [{ field: 'audience', code: 'invalid_rule', message: 'Koşullar geçersiz.' }] })
+    api.once('PATCH', refuse)
+    await panel.findAll('button').filter((b) => b.text().startsWith('Değiştir'))[1]!.trigger('click')
+    await panel.get('input[inputmode=numeric]').setValue('0')
+    await save()
+    expect(problem()).toBe('Koşullar geçersiz. Sayılar tam sayı, gün sayısı 1 ile 365 arasında olmalı.')
+
+    await panel.get('input[inputmode=numeric]').setValue('30')
+    await panel.findAll('button').find((b) => b.text().startsWith('Değiştir'))!.trigger('click')
+    api.once('PATCH', refuse)
+    await panel.findAll('input[type=checkbox]')[0]!.setValue(false)
+    await save()
+    expect(problem()).toBe(
+      'Koşullar geçersiz. En az bir şehir seçin. Sayılar tam sayı, gün sayısı 1 ile 365 arasında olmalı.',
+    )
+  })
+
+  it('does not speak of conditions when there are none', async () => {
+    const { panel } = await open(finished({ rule: { conditions: [] } }, { counts: { matching: 5000, sms: 3000, email: 4000 }, description: ['Tüm kullanıcılar'] }))
+    expect(panel.text()).toContain('Koşul yok: 5.000 kişinin tamamı seçili.')
+    expect(panel.text()).not.toContain('bu koşullara uyuyor')
+    const some = await open()
+    expect(some.panel.text()).toContain('351 kişi bu koşullara uyuyor.')
+    expect(some.panel.text()).not.toContain('Koşul yok')
+  })
+
   it('sends nothing when a value comes from the server', async () => {
     const { api, draft, panel } = await open()
     await panel.findAll('button').filter((b) => b.text().startsWith('Değiştir'))[1]!.trigger('click')

@@ -1,4 +1,4 @@
-import type { Channel, ChannelTotals, Message, MessageState, Totals } from './api'
+import type { ChannelTotals, Message, MessageState, Totals } from './api'
 import { formatNumber } from './format'
 
 /**
@@ -16,7 +16,7 @@ export const stateNames: Record<MessageState, string> = {
 
 export const stateMeanings: Record<MessageState, string> = {
   pending: 'Sırasını ya da yeniden denenmeyi bekliyor.',
-  sending: 'Sağlayıcıya iletiliyor, yanıtı henüz gelmedi.',
+  sending: 'Gönderim için ayrıldı, sağlayıcının yanıtı henüz gelmedi.',
   sent: 'Sağlayıcı mesajı kabul etti; kişiye ulaşıp ulaşmadığını bilmiyoruz.',
   failed: 'Sağlayıcı mesajı reddetti ya da deneme hakkı bitti; mesaj gönderilmedi.',
   skipped: 'Kişi onaydan sonra iznini geri çektiği için mesaj gönderilmedi.',
@@ -26,11 +26,8 @@ export const stateMeanings: Record<MessageState, string> = {
 /** The order in the bars and in the table: first what is settled, then what is left. */
 export const stateOrder: MessageState[] = ['sent', 'skipped', 'failed', 'unknown', 'sending', 'pending']
 
-export const channelOrder: Channel[] = ['sms', 'email']
-export const channelNames: Record<Channel, string> = { sms: 'SMS', email: 'e-posta' }
-
 const pauses = new Map([
-  ['throttled', 'Sağlayıcı yavaşlatma istedi'],
+  ['throttled', 'Sağlayıcı yavaşlamamızı istedi'],
   ['unreachable', 'Sağlayıcıya ulaşılamıyor'],
 ])
 export const pauseWords = (reason: string) => pauses.get(reason) ?? reason
@@ -39,7 +36,7 @@ const reasons = new Map([
   ['timeout', 'Sağlayıcı zamanında yanıt vermedi'],
   ['connection_lost', 'Yanıt gelmeden bağlantı koptu'],
   ['unreachable', 'Sağlayıcıya ulaşılamadı'],
-  ['http_429', 'Sağlayıcı yavaşlatma istedi'],
+  ['http_429', 'Sağlayıcı yavaşlamamızı istedi'],
   ['consent_withdrawn', 'Kişi iznini geri çekti'],
   ['attempts_used_up', 'Deneme hakkı bitti'],
 ])

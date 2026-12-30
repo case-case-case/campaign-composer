@@ -1,9 +1,14 @@
 // The HTTP API, with the names that the server uses. Nothing here checks what the
 // marketer writes: only the server does, and it says what is wrong in Turkish.
 
-export type Channel = 'sms' | 'email'
-export type TextField = 'sms_body' | 'email_subject' | 'email_body'
+/** The channels, in the order in which the pages show them. */
+export const channelOrder = ['sms', 'email'] as const
+export type Channel = (typeof channelOrder)[number]
+
+export const textFields = ['sms_body', 'email_subject', 'email_body'] as const
+export type TextField = (typeof textFields)[number]
 export type DraftText<T = string> = Record<TextField, T>
+export const noText: DraftText = { sms_body: '', email_subject: '', email_body: '' }
 
 /** Text is what was typed and isn't a whole number. The server refuses it. */
 export type Whole = number | string
@@ -148,10 +153,10 @@ export const approveCampaign = (id: string, revision: number, confirmed: string[
   call<CampaignAnswer>(`${one(id)}/approve`, post({ revision, confirmed }))
 
 /** What to generate: everything, or only the messages for the saved audience. */
-export type Part = 'all' | 'messages'
+export type Scope = 'all' | 'messages'
 
 /** Starts a generation. The answer is an event stream of any length; see readEvents. */
-export const openGeneration = (id: string, revision: number, part: Part, stop: AbortSignal) =>
+export const openGeneration = (id: string, revision: number, part: Scope, stop: AbortSignal) =>
   patiently((signal) => send(`${one(id)}/generate`, { ...post({ revision, part }), signal }), stop)
 
 /** The words for the marketer, whatever went wrong. */

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, useTemplateRef, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
+import { channelOrder } from '../api'
 import ApprovedCampaign from '../components/ApprovedCampaign.vue'
 import ChannelProgress from '../components/ChannelProgress.vue'
 import RecentErrors from '../components/RecentErrors.vue'
@@ -11,7 +12,8 @@ import { useProgress } from '../composables/useProgress'
 import { useTracking } from '../composables/useTracking'
 import { formatNumber, formatTime } from '../format'
 import { keepFocus } from '../keepFocus'
-import { channelNames, channelOrder, formatClock, summary, totalOf } from '../trackingWords'
+import { channelNames } from '../names'
+import { formatClock, summary, totalOf } from '../trackingWords'
 
 const props = defineProps<{ id: string }>()
 const router = useRouter()
@@ -66,7 +68,7 @@ const addsUp = computed(() =>
           <h1 data-testid="status">{{ title }}</h1>
           <p v-if="totals" class="summary">{{ summary(totals) }}</p>
           <p v-if="totals && !addsUp" class="quiet">
-            Toplam, oluşturulan mesaj sayısıyla aynı değil{{ totals.completed ? '.' : '; sayılar denetleniyor.' }}
+            Toplam, oluşturulan mesaj sayısıyla aynı değil.
           </p>
           <div v-if="connection === 'reconnecting'" class="note">
             <p>

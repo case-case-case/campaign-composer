@@ -1,6 +1,7 @@
 import { ref, shallowRef, watch, type Ref } from 'vue'
-import type { Channel, Totals } from '../api'
-import { channelNames, channelOrder, pauseWords, summary } from '../trackingWords'
+import { channelOrder, type Channel, type Totals } from '../api'
+import { capital, channelNames } from '../names'
+import { pauseWords, summary } from '../trackingWords'
 import type { Connection } from './useTracking'
 
 export type Phase = 'sending' | 'paused' | 'completed'
@@ -98,7 +99,4 @@ export function useProgress(totals: Ref<Totals | null>, connection: Ref<Connecti
 }
 
 /** The channels at the start of a sentence. */
-function list(channels: Channel[]): string {
-  const words = channels.map((channel) => channelNames[channel]).join(' ve ')
-  return words.charAt(0).toLocaleUpperCase('tr') + words.slice(1)
-}
+const list = (channels: Channel[]) => capital(channels.map((channel) => channelNames[channel]).join(' ve '))

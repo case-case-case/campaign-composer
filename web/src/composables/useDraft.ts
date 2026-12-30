@@ -4,7 +4,9 @@ import {
   approveCampaign,
   getCampaign,
   messageOf,
+  noText,
   saveCampaign,
+  textFields,
   type Campaign,
   type CampaignAnswer,
   type Edit,
@@ -18,8 +20,6 @@ import { canonical, same } from '../same'
 const pause = 600
 
 type Part = keyof Edit
-
-const textFields = ['sms_body', 'email_subject', 'email_body'] as const
 
 /** What is saved by itself, and where the server reports a problem with it. */
 const reportedAs: Record<Part, string> = {
@@ -80,7 +80,7 @@ export type Draft = ReturnType<typeof useDraft>
 export function useDraft(id: string) {
   const campaign = shallowRef<Campaign | null>(null)
   const review = shallowRef<Review | null>(null)
-  const form = shallowReactive<Form>({ brief: '', rule: null, channels: [], sms_body: '', email_subject: '', email_body: '' })
+  const form = shallowReactive<Form>({ brief: '', rule: null, channels: [], ...noText })
   const saved = shallowReactive<Form>({ ...form })
 
   /** What the server has refused. It counts only until that part is changed again. */

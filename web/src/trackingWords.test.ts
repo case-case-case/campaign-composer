@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { MessageState } from './api'
 import { completed, message, sending } from './testing/fakeTracking'
-import { consentWords, reasonWords, stateNames, stateOrder, summary } from './trackingWords'
+import { consentWords, reasonWords, stateMeanings, stateNames, stateOrder, summary } from './trackingWords'
 
 describe('words about sending', () => {
   it('has a word for every state', () => {
@@ -10,10 +10,15 @@ describe('words about sending', () => {
     )
   })
 
+  it('does not claim that a message which is being sent has left us', () => {
+    // It is reserved first, and can still wait for its turn.
+    expect(stateMeanings.sending).toBe('Gönderim için ayrıldı, sağlayıcının yanıtı henüz gelmedi.')
+  })
+
   it.each([
     ['http_500', 'Sağlayıcıda hata oluştu'],
     ['http_503', 'Sağlayıcıda hata oluştu'],
-    ['http_429', 'Sağlayıcı yavaşlatma istedi'],
+    ['http_429', 'Sağlayıcı yavaşlamamızı istedi'],
     ['http_400', 'Sağlayıcı isteği reddetti'],
     ['http_302', 'Sağlayıcı beklenmeyen bir yanıt verdi'],
     ['timeout', 'Sağlayıcı zamanında yanıt vermedi'],

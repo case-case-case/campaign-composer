@@ -28,6 +28,12 @@ describe('SamplePreview', () => {
     expect(text).not.toContain('gitmeyecek')
   })
 
+  it('names the text that is missing', () => {
+    const answer = finished()
+    answer.review.samples[0]!.email_subject = ''
+    expect(preview('email', answer).text()).toContain('E-posta konusu henüz yok')
+  })
+
   it('shows markup in a text as text', () => {
     const answer = finished()
     answer.review.samples[0]!.sms_body = '<b>Merve</b>'

@@ -1,5 +1,5 @@
 import { computed, onScopeDispose, ref, shallowRef } from 'vue'
-import { ApiError, openGeneration, type Channel, type Counts, type DraftText, type Part } from '../api'
+import { ApiError, noText, openGeneration, textFields, type Channel, type Counts, type DraftText, type Scope } from '../api'
 import { readEvents } from '../sse'
 import type { Draft } from './useDraft'
 
@@ -20,18 +20,14 @@ export const stepNames: Record<Step, string> = {
 
 export type Generator = ReturnType<typeof useGenerate>
 
-const texts = ['sms_body', 'email_subject', 'email_body'] as const
-
-const noText = (): DraftText => ({ sms_body: '', email_subject: '', email_body: '' })
-
 /** Runs a generation and holds what has arrived. Nothing in here is saved text. */
 export function useGenerate(draft: Draft) {
   const running = ref(false)
-  const part = ref<Part>('all')
+  const part = ref<Scope>('all')
   const step = ref<Step>('audience')
   const segment = shallowRef<Segment | null>(null)
   const counts = shallowRef<Counts | null>(null)
-  const text = ref(noText())
+  const text = ref({ ...noText })
   const again = ref(false) // the first text didn't pass the checks
   const error = ref('')
   let controller: AbortController | null = null
@@ -45,13 +41,13 @@ export function useGenerate(draft: Draft) {
   })
 
   /** Generates and loads the result. It returns whether there is a new text. */
-  async function start(what: Part): Promise<boolean> {
+  async function start(what: Scope): Promise<boolean> {
     if (running.value || gone) return false
     running.value = true
     part.value = what
     step.value = what === 'all' ? 'audience' : 'text'
     segment.value = counts.value = null
-    text.value = noText()
+    text.value = { ...noText }
     again.value = false
     error.value = ''
     controller = new AbortController()
@@ -62,7 +58,7 @@ export function useGenerate(draft: Draft) {
     }
   }
 
-  async function run(what: Part, signal: AbortSignal): Promise<boolean> {
+  async function run(what: Scope, signal: AbortSignal): Promise<boolean> {
     const outcome = await draft.flush()
     if (signal.aborted) return false
     if (outcome === 'conflict') {
@@ -76,7 +72,7 @@ export function useGenerate(draft: Draft) {
       return false
     }
 
-    draft.giveUp(what === 'all' ? ['rule', 'channels', ...texts] : [...texts])
+    draft.giveUp(what === 'all' ? ['rule', 'channels', ...textFields] : [...textFields])
     reached = draft.campaign.value!.revision
     let opened = false
     let final = false
@@ -96,7 +92,7 @@ export function useGenerate(draft: Draft) {
       if (reason instanceof ApiError) error.value = reason.message
       else broken = !final
     }
-    if (!final) text.value = noText()
+    if (!final) text.value = { ...noText }
 
     // The server knows more than we do, whatever has happened.
     const loaded = await draft.load()
@@ -129,7 +125,7 @@ export function useGenerate(draft: Draft) {
         break
       }
       case 'content_reset':
-        text.value = noText()
+        text.value = { ...noText }
         again.value = true
         break
       case 'content_final':

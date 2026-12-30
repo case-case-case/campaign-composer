@@ -2,7 +2,8 @@
 import { computed } from 'vue'
 import type { Channel, ChannelTotals } from '../api'
 import { formatNumber } from '../format'
-import { channelNames, pauseWords, stateNames, stateOrder, totalOf } from '../trackingWords'
+import { capital, channelNames } from '../names'
+import { pauseWords, stateNames, stateOrder, totalOf } from '../trackingWords'
 
 /** One channel: how much of it is settled, what was accepted, and why it waits. */
 const props = defineProps<{ channel: Channel; totals: ChannelTotals; pause: string; live: boolean; completed: boolean }>()
@@ -17,7 +18,7 @@ const parts = computed(() => stateOrder.map((state) => ({ state, count: props.to
   <section class="row" :aria-labelledby="`progress-${channel}`">
     <div class="row__write">
       <div class="head">
-        <h2 :id="`progress-${channel}`">{{ channel === 'sms' ? 'SMS' : 'E-posta' }}</h2>
+        <h2 :id="`progress-${channel}`">{{ capital(name) }}</h2>
         <p v-if="all > 0">
           <strong>{{ formatNumber(all - left) }}</strong> / {{ formatNumber(all) }} sonuçlandı
         </p>

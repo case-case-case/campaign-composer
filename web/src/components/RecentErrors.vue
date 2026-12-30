@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import type { RecentError } from '../api'
 import { formatNumber } from '../format'
-import { channelNames, reasonWords } from '../trackingWords'
+import { channelNames } from '../names'
+import { reasonWords } from '../trackingWords'
 
 /** The last problem of each message that isn't accepted, grouped. */
 defineProps<{ errors: RecentError[]; completed: boolean }>()
@@ -28,7 +29,7 @@ const most = 10 // groups that the server sends
           Yalnızca kabul edilmemiş mesajlar sayılır.
           <template v-if="!completed">Yeniden denenip kabul edilenler buradan çıkar.</template>
         </p>
-        <p v-if="errors.length >= most" class="quiet">Burada en fazla {{ most }} satır vardır: en çok görülen sorunlar.</p>
+        <p v-if="errors.length >= most" class="quiet">En sık görülen {{ most }} sorun listelenir.</p>
       </template>
     </div>
   </section>

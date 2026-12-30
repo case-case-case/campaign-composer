@@ -1,4 +1,4 @@
-import type { Campaign, Channel, DraftText, Rule } from './api'
+import { noText, textFields, type Campaign, type Channel, type DraftText, type Rule } from './api'
 import { same } from './same'
 
 /** Everything that can be changed on the page of a draft. */
@@ -10,12 +10,12 @@ export interface Form extends DraftText {
 
 export type Field = keyof Form
 
-export const fields: Field[] = ['brief', 'rule', 'channels', 'sms_body', 'email_subject', 'email_body']
+export const fields: Field[] = ['brief', 'rule', 'channels', ...textFields]
 
 export const formOf = (c: Campaign): Form => ({ brief: c.brief, rule: c.rule, channels: c.channels, ...c.draft })
 
 /** What the server does to a campaign together with a new brief. */
-export const cleared = { rule: null, sms_body: '', email_subject: '', email_body: '' }
+export const cleared = { rule: null, ...noText }
 
 /** A request without an answer. It can have arrived, or still arrive. */
 export interface Sent {

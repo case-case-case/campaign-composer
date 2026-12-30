@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import type { Campaign, Review } from '../api'
+import { capital, textNames } from '../names'
 
 /** What was approved. It can't change any more, so it only takes little room. */
 defineProps<{ campaign: Campaign; review: Review }>()
@@ -21,13 +22,13 @@ const open = ref(false)
       <summary>İsteğin tamamı ve onaylanan metinler</summary>
       <dl>
         <template v-if="campaign.channels.includes('sms')">
-          <dt>SMS metni</dt>
+          <dt>{{ capital(textNames.sms_body) }}</dt>
           <dd>{{ campaign.draft.sms_body }}</dd>
         </template>
         <template v-if="campaign.channels.includes('email')">
-          <dt>E-posta konusu</dt>
+          <dt>{{ capital(textNames.email_subject) }}</dt>
           <dd>{{ campaign.draft.email_subject }}</dd>
-          <dt>E-posta metni</dt>
+          <dt>{{ capital(textNames.email_body) }}</dt>
           <dd>{{ campaign.draft.email_body }}</dd>
         </template>
       </dl>

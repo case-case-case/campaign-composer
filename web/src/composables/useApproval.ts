@@ -1,5 +1,6 @@
 import { computed, nextTick, ref, shallowRef, watch, type Ref } from 'vue'
-import { ApiError, messageOf, type Problem } from '../api'
+import { ApiError, messageOf, textFields, type Problem } from '../api'
+import { capital, textNames } from '../names'
 import type { Draft, Result } from './useDraft'
 
 /** Why the campaign can't be approved now. `target` is the ID of what to correct. */
@@ -16,13 +17,6 @@ const targets: Record<string, string> = {
   sms_body: 'sms_body',
   email_subject: 'email_subject',
   email_body: 'email_body',
-}
-
-/** Away from its field, a problem has to say which text it is about. */
-const names: Record<string, string> = {
-  sms_body: 'SMS metni',
-  email_subject: 'E-posta konusu',
-  email_body: 'E-posta metni',
 }
 
 /**
@@ -52,7 +46,7 @@ export function useApproval(draft: Draft, running: Ref<boolean>) {
   const missing = computed(() => confirmations.value.filter((c) => !ticked.value.includes(c.key)))
 
   const reasons = computed<Reason[]>(() => {
-    if (running.value) return [{ message: 'Mesajlar oluşturulurken onaylanamaz' }]
+    if (running.value) return [{ message: 'Taslak hazırlanırken onaylanamaz' }]
     if (draft.loadError.value) return [{ message: 'Kampanyanın son hali yüklenemedi.', target: 'load-error' }]
     const list: Reason[] = []
     if (draft.saveState.value === 'failed') {
@@ -123,7 +117,9 @@ const afterwards: Partial<Record<Result, string>> = {
 function reason({ field, code, message }: { field: string; code?: string; message: string }): Reason {
   // An audience is made from the brief, so that is the place to go.
   const target = targets[code === 'no_audience' ? 'brief' : field]
-  const name = names[field]
+  // Away from its field, a problem has to say which text it is about.
+  const text = textFields.find((known) => known === field)
+  const name = text && capital(textNames[text])
   const words = name && !message.startsWith(name) ? `${name}: ${message}` : message
   return target ? { message: words, target } : { message: words }
 }
