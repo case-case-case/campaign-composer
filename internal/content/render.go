@@ -58,7 +58,7 @@ func Render(text string, v Values) string {
 func firstName(v Values) string {
 	name := clean(v.FirstName)
 	// Only a name with a dot or a colon can hold one, look-alikes included.
-	if strings.ContainsAny(norm.NFKC.String(name), ".:。") && len(links(name)) > 0 {
+	if strings.ContainsAny(norm.NFKC.String(name), ".:。") && len(links(name, true)) > 0 {
 		return ""
 	}
 	return name

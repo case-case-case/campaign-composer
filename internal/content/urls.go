@@ -25,37 +25,46 @@ const (
 	sentence = ".,;:!?…"
 )
 
-// turkishWords are country endings that are also common Turkish words, which a
-// missing space turns into a "domain": "Merhaba.Ne zaman". A bare name with one
-// of them is ordinary text; with a path, a port, a query, a scheme or "www." it
-// is a link.
+// turkishWords are endings that are also common Turkish words or abbreviations,
+// which a missing space turns into a "domain": "Merhaba.Ne zaman", "Tel.No". A
+// bare name with one of them is ordinary text; with a path, a port, a query, a
+// scheme or "www." it is a link.
 var turkishWords = map[string]bool{
 	"al": true, "at": true, "az": true, "et": true, "il": true, "ki": true,
-	"kim": true, "ne": true, "su": true, "ve": true, "ye": true,
+	"kim": true, "ltd": true, "lu": true, "ne": true, "no": true, "su": true,
+	"ve": true, "ye": true,
 }
 
+// afterNumbers are the same when only numbers stand before them: "2.si",
+// "1.500.TL". The other suffixes, such as "cü", are no endings.
+var afterNumbers = map[string]bool{"ci": true, "cu": true, "si": true, "tl": true}
+
 var (
-	scheme       = regexp.MustCompile(`(?i)^https?://`)
-	linkStart    = regexp.MustCompile(`(?i)https?://|www\.`)
-	emailAddress = regexp.MustCompile(`^[\p{L}\p{M}\p{N}._%+-]+@(?:[\p{L}\p{M}\p{N}-]+\.)+\p{L}{2,}$`)
+	// "Cad.No:12", "Sk.No:5/3" and "Tel.No:0212" have a number, not a port.
+	numberAfterNo = regexp.MustCompile(`^:(?:\d{1,3}|0\d+)(?:[-/](?:\d{1,3}|\p{L}))?(?:[,;!)\p{So}]|\.?$)`)
+	scheme        = regexp.MustCompile(`(?i)^https?://`)
+	linkStart     = regexp.MustCompile(`(?i)https?://|www\.`)
+	emailAddress  = regexp.MustCompile(`^[\p{L}\p{M}\p{N}._%+-]+@(?:[\p{L}\p{M}\p{N}-]+\.)+\p{L}{2,}$`)
 )
 
-// link is a URL as it stands in the text, and the copy it is compared by.
+// link is a URL as it stands in the text, the copy it is compared by, and its
+// place in the text.
 type link struct {
 	written, compared string
+	start, end        int
 }
 
 // ForeignURLs lists the URLs in the enabled channels that the brief doesn't
 // have, each once, as first written.
 func ForeignURLs(brief string, d Draft, channels []channel.Channel) []string {
 	inBrief := map[string]bool{}
-	for _, l := range links(brief) {
+	for _, l := range links(brief, false) {
 		inBrief[urlKey(l.compared)] = true
 	}
 	var foreign []string
 	seen := map[string]bool{}
 	for _, f := range fields(d, channels) {
-		for _, l := range links(f.text) {
+		for _, l := range links(f.text, false) {
 			key := urlKey(l.compared)
 			// A host with a variable differs from person to person, so the
 			// brief can't vouch for it.
@@ -70,10 +79,33 @@ func ForeignURLs(brief string, d Draft, channels []channel.Channel) []string {
 	return foreign
 }
 
-// links finds the links in text, in order.
-func links(text string) []link {
+// links finds the links in text, in order. A name of a person has no missing
+// spaces, so a Turkish word doesn't excuse anything there.
+func links(text string, name bool) []link {
+	found := search(text, name, unicode.IsSpace)
+	// An invisible character doesn't cut a link in two. But it can also stand
+	// between a link and the next word: "evil.com", U+200B, "hemen".
+	if !strings.ContainsFunc(text, invisible) {
+		return found
+	}
+	var all []link
+	for _, l := range search(text, name, func(r rune) bool { return unicode.IsSpace(r) || invisible(r) }) {
+		for len(found) > 0 && found[0].end <= l.start {
+			all, found = append(all, found[0]), found[1:]
+		}
+		if len(found) == 0 || l.end <= found[0].start {
+			all = append(all, l)
+		}
+	}
+	return append(all, found...)
+}
+
+// search finds the links in each run of characters between two breaks.
+func search(text string, name bool, isBreak func(rune) bool) []link {
 	var found []link
-	for _, run := range strings.FieldsFunc(text, unicode.IsSpace) {
+	offset := 0
+	for _, run := range strings.FieldsFunc(text, isBreak) {
+		offset += strings.Index(text[offset:], run)
 		compared, from, to := fold(run)
 		// A quote before an "@" doesn't end anything: in "x.co'@other.com"
 		// the host is other.com, and x.co is only a user name.
@@ -85,12 +117,15 @@ func links(text string) []link {
 				_, size := utf8.DecodeRuneInString(compared[after+i:])
 				end, next = after+i, after+i+size
 			}
-			if i, j, ok := findLink(compared[start:end]); ok {
+			if i, j, ok := findLink(compared[start:end], name); ok {
 				i, j = i+start, j+start
-				found = append(found, link{written: run[from[i]:to[j-1]], compared: compared[i:j]})
+				first, last := from[i], to[j-1]
+				found = append(found, link{written: run[first:last], compared: compared[i:j],
+					start: offset + first, end: offset + last})
 			}
 			start = next
 		}
+		offset += len(run)
 	}
 	return found
 }
@@ -132,7 +167,7 @@ func fold(run string) (compared string, from, to []int) {
 
 // findLink looks for a link in a piece of a run. A link starts at "http://",
 // "https://", "www." or a domain name, and goes to the end of the piece.
-func findLink(piece string) (start, end int, ok bool) {
+func findLink(piece string, name bool) (start, end int, ok bool) {
 	start, prefix := len(piece), 0
 	if m := linkStart.FindStringIndex(piece); m != nil {
 		start, prefix = m[0], m[1]-m[0]
@@ -142,7 +177,7 @@ func findLink(piece string) (start, end int, ok bool) {
 		return strings.ContainsRune(quotes+"([{", r) || decoration(r)
 	})
 	if !emailAddress.MatchString(trimEnd(address)) {
-		if i := findDomain(piece[:start]); i >= 0 {
+		if i := findDomain(piece[:start], name); i >= 0 {
 			start, prefix = i, 0
 		}
 	}
@@ -180,7 +215,7 @@ func trimEnd(s string) string {
 
 // findDomain returns where the first dotted name that works as a link starts,
 // or -1.
-func findDomain(s string) int {
+func findDomain(s string, name bool) int {
 	for i := 0; i < len(s); {
 		end := labelEnd(s, i)
 		if end == i {
@@ -197,7 +232,7 @@ func findDomain(s string) int {
 			labels = append(labels, s[end+1:next])
 			end = next
 		}
-		if len(labels) > 1 && isDomain(labels, strings.TrimPrefix(s[end:], ".")) {
+		if len(labels) > 1 && isDomain(labels, strings.TrimPrefix(s[end:], "."), name) {
 			return i
 		}
 		i = end
@@ -240,9 +275,11 @@ func nameEnd(s string, i int) int {
 
 // isDomain tells a domain from ordinary text such as "24.00" or "Dr.Ali". rest
 // is what follows the name.
-func isDomain(labels []string, rest string) bool {
+func isDomain(labels []string, rest string, name bool) bool {
+	last := labels[len(labels)-1]
 	path := strings.HasPrefix(rest, "/")
-	port := len(rest) > 1 && rest[0] == ':' && isDigit(rest[1:])
+	port := len(rest) > 1 && rest[0] == ':' && isDigit(rest[1:]) &&
+		!(endingOf(last) == "no" && numberAfterNo.MatchString(rest))
 	// A query has a "=", which a question followed by a missing space has not.
 	query := strings.HasPrefix(rest, "?") && strings.HasPrefix(rest[nameEnd(rest, 1):], "=")
 	more := path || port || query
@@ -251,19 +288,18 @@ func isDomain(labels []string, rest string) bool {
 		return true
 	}
 	// "24.00/kişi" and "2.5kg/ay" are prices: no ending starts with a digit.
-	if path && !isDigit(labels[len(labels)-1]) {
+	if path && !isDigit(last) {
 		return true
 	}
 	// Every label after the first can be the ending: "evil.com.Hemen".
+	numbers := isNumber(labels[0])
 	for i := 1; i < len(labels); i++ {
-		switch ending := endingOf(labels[i]); {
-		case !isEnding(ending):
-		case turkishWords[ending] && !(more && i == len(labels)-1):
-		// "No.12" is a house number, not a site in Norway.
-		case ending == "no" && i+1 < len(labels) && isDigit(labels[i+1]):
-		default:
+		ending := endingOf(labels[i])
+		ordinary := !name && !(more && i == len(labels)-1) && (turkishWords[ending] || numbers && afterNumbers[ending])
+		if !ordinary && isEnding(ending) {
 			return true
 		}
+		numbers = numbers && isNumber(labels[i])
 	}
 	return false
 }
@@ -301,6 +337,11 @@ func isEnding(s string) bool {
 func isDigit(s string) bool {
 	r, _ := utf8.DecodeRuneInString(s)
 	return unicode.IsDigit(r)
+}
+
+// isNumber reports whether s has only digits.
+func isNumber(s string) bool {
+	return !strings.ContainsFunc(s, func(r rune) bool { return !unicode.IsDigit(r) })
 }
 
 func isIPv4(labels []string) bool {

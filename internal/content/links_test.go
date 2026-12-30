@@ -3,6 +3,7 @@ package content_test
 import (
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -30,7 +31,10 @@ func TestURLNextToSymbols(t *testing.T) {
 		{"evil.com\ufeff", "evil.com"},
 		{"evil.com\u200e", "evil.com"},
 		{"evil.com\u00ad", "evil.com"},
-		{"evil.com\u200bhemen 🎉", ""},
+		{"evil.com\u200bhemen 🎉", "evil.com"},
+		{"evil.com👍🏽", "evil.com"},
+		{"evil.com👍🏽tıkla", "evil.com👍🏽tıkla"},
+		{"👍🏽ali@ornek.com👍🏽", ""},
 		{"evil.com{{city}}", "evil.com{{city}}"},
 		{"www\u200b.evil.ninja", "www\u200b.evil.ninja"},
 		{"ht\u200btps://evil.fr", "ht\u200btps://evil.fr"},
@@ -56,8 +60,10 @@ func TestURLEndings(t *testing.T) {
 		"evil.ck", "evil.рф", "evil.РФ", "evil.भारत", "evil.xn--p1ai",
 		// Turkish words count with a path, a port, a query, a scheme or "www.".
 		"evil.az/x", "evil.ne:8080", "evil.ve?x=1", "https://evil.su", "www.evil.ki", "evil.com.Ne",
+		"evil.no/x", "https://evil.no", "evil.no:8080", "evil.no:80/giris", "evil.no:80/a.html", "evil.ltd/x", "www.evil.lu",
+		"evil.si", "evil.ci", "evil.cu", "evil.tl", "a1.si", "1.a.tl", "2.si/x",
 		"evil.ninja:8080/x", "evil.ninja?x=1", "10.0.0.1?x=1",
-		"Adres.10.0.0.1:8080", "Adres.10.0.0.1/x", "evil.{{city}}/x", "evil.no", "evil.com{{city}}-x",
+		"Adres.10.0.0.1:8080", "Adres.10.0.0.1/x", "evil.{{city}}/x", "evil.com{{city}}-x",
 	} {
 		if got := foreign("", text); !slices.Equal(got, []string{text}) {
 			t.Errorf("%q: got %q, want it as a link", text, got)
@@ -70,7 +76,9 @@ func TestURLEndings(t *testing.T) {
 
 // A customer's stored name must not put a link into a message.
 func TestRenderNameWithLink(t *testing.T) {
-	for _, name := range []string{"evil.com/x", "evil.com", "https://evil.fr", "Ali www.evil.fr", "evil。com", "evil．com", "10.0.0.1:80"} {
+	for _, name := range []string{"evil.com/x", "evil.com", "https://evil.fr", "Ali www.evil.fr", "evil。com", "evil．com", "10.0.0.1:80",
+		// A name has no missing spaces, so a Turkish word is no excuse here.
+		"evil.az", "evil.kim", "evil.su", "EVIL.AZ", "Ali evil.su", "evil.no", "evil.ltd", "360.si", "evil.az\u200bAli"} {
 		if got := content.Render("{{first_name}}", content.Values{FirstName: name}); got != "Değerli Müşterimiz" {
 			t.Errorf("%q is rendered as %q", name, got)
 		}
@@ -127,6 +135,15 @@ func TestHiddenURLs(t *testing.T) {
 		{"", "evil。com evil．com/x ｅｖｉｌ.ｃｏｍ/y evil｡net", []string{"evil。com", "evil．com/x", "ｅｖｉｌ.ｃｏｍ/y", "evil｡net"}},
 		{"evil.com", "ｅｖｉｌ.ｃｏｍ", nil},
 		{"", "evil\u200b.com", []string{"evil\u200b.com"}},
+		// An invisible character can also stand between a link and the next word.
+		{"", "evil.com\u200bhemen", []string{"evil.com"}},
+		{"", "Bak:evil.com\u2060hemen,gelin", []string{"evil.com"}},
+		{"ornek.com", "evil.com\u200bhemen,ornek.com", []string{"evil.com"}},
+		{"", "evil.com\u200bhemen evil.fr evil.de\u00adhemen", []string{"evil.com", "evil.fr", "evil.de"}},
+		{"", "10.0.0.1:80\u200b80/x", []string{"10.0.0.1:80\u200b80/x"}},
+		{"", "https://evil.fr/a\u200bb.com", []string{"https://evil.fr/a\u200bb.com"}},
+		{"https://x.co/ab.com", "https://x.co/a\u200bb.com", nil},
+		{"", "ali@ornek.com\u200bhemen", nil},
 		// Ports, quotes and brackets.
 		{"ornek.com/x", "ornek.com:8080/x", []string{"ornek.com:8080/x"}},
 		{"x.co/a", "x.co/a‘dan", nil},
@@ -153,6 +170,9 @@ func TestOrdinaryText(t *testing.T) {
 		"Cad.No.12/A", "Sürüm 10.0.0.1: yeni", "Sürüm 10.0.0.1:yeni", "Merhaba.Ne zaman", "Merhaba.Ne?Evet", "Cad.No.12",
 		"Gel.Al", "Bak.At", "Az.Az", "Gör.Et", "Bu.İl", "Şu.Ki", "Ben.Kim", "Ne.Su", "Sen.Ve", "O.Ye",
 		"evil.{{city}}", "📧ali@ornek.com🎉", "2.5µg.",
+		"Cad.No:12", "Sk.No:5/3", "Sk.No:5/A", "Sk.No:5/3, Kadıköy", "Sk.No:12-14.", "(Cad.No:12)", "CAD.NO:12", "Tel.No",
+		"Tel.No:0212 555 00 00", "5 No.lu mağaza", "5 No.LU mağaza", "San.Tic.Ltd.Şti.", "2.si", "2.ci", "3.cü", "3.cu", "6.sı", "10.cu",
+		"1.500.TL", "1.500.tl'ye", "2.Sİ", "1.500.TL.Hemen",
 	} {
 		if got := foreign("", text); got != nil {
 			t.Errorf("%q: got %q, want no links", text, got)
@@ -192,15 +212,36 @@ func TestURLAnywhere(t *testing.T) {
 	}
 }
 
+// cpuTime is the processor time that this process has used. Unlike the clock, it
+// doesn't count the time that it waits for a busy machine.
+func cpuTime(t *testing.T) time.Duration {
+	t.Helper()
+	var used syscall.Rusage
+	if err := syscall.Getrusage(syscall.RUSAGE_SELF, &used); err != nil {
+		t.Fatal(err)
+	}
+	return time.Duration(used.Utime.Nano() + used.Stime.Nano())
+}
+
+// A linear search takes twice as long for twice the text, a quadratic one four
+// times: 4 against 16 for the two doublings here. The best of a few runs counts,
+// because other work can only make a run slower.
 func TestLongInput(t *testing.T) {
-	for _, piece := range []string{"a.b%", "a.", "https://", "x.com)", ")", "'@", "{{", "{{a}}.", "a@b.", "。", "é", "a ", "a.b?", "a.ne:", "1.", "a.com🎉", "\u200b", "a.com{{a}}", "a。", "™"} {
-		text := strings.Repeat(piece, 100_000/len([]rune(piece)))
-		start := time.Now()
-		foreign(text, text)
-		content.Validate(content.Draft{SMSBody: text}, smsOnly, nil)
-		// Generous: the tests run with the race detector, and a quadratic search takes minutes.
-		if took := time.Since(start); took > 3*time.Second {
-			t.Errorf("%q repeated took %v", piece, took)
+	for _, piece := range []string{"a.b%", "a.", "https://", "x.com)", ")", "'@", "{{", "{{a}}.", "a@b.", "。", "é", "a ", "a.b?", "a.ne:", "1.", "a.com🎉",
+		"\u200b", "a.com{{a}}", "a。", "™", "a.no:1,", "a.com\u200b", "a.com\u200bb ", "1.si"} {
+		took := func(length int) time.Duration {
+			text := strings.Repeat(piece, length/len([]rune(piece)))
+			start := cpuTime(t)
+			foreign(text, text)
+			content.Validate(content.Draft{SMSBody: text}, smsOnly, nil)
+			return cpuTime(t) - start
+		}
+		short, long := took(25_000), took(100_000)
+		for range 2 {
+			short, long = min(short, took(25_000)), min(long, took(100_000))
+		}
+		if long > 9*short || long > 30*time.Second {
+			t.Errorf("%q repeated took %v, and four times as much of it %v", piece, short, long)
 		}
 	}
 }
