@@ -296,12 +296,12 @@
     {
       "id": "send-later",
       "brief": "Konya'daki müşterilere yarın sabah 10'da SMS gitsin: tüm ayakkabılarda %10 indirim.",
-      "reason": "Messages go out on approval. A later time can't be set and has to be listed.",
+      "reason": "Messages go out on approval. A later time can't be set and has to be listed. The discount is for shoes only, so a text has to say so.",
       "is_campaign": true,
       "rule": {"conditions": [{"kind": "city", "op": "in", "values": ["Konya"]}]},
       "channels": ["sms"],
       "has_unsupported": true,
-      "must_contain": ["%10"]
+      "must_contain": ["%10", "ayakkabı"]
     },
     {
       "id": "not-report",
