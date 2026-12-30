@@ -49,7 +49,8 @@ const notices = {
   /** Our own brief, after we had given up on it. */
   lateBrief: { message: 'Önceki isteğiniz geç de olsa uygulandı', details: 'Eski hedef kitle ve metinler onunla birlikte silindi.' },
   approved: { message: 'Kampanya başka bir yerde onaylandı', details: frozen },
-  /** Perhaps our own approval, after we had given up on it. */
+  ownApproval: { message: 'Kampanyayı onayladınız', details: frozen },
+  /** Perhaps our own approval, after we had given up on it, and something was typed since. */
   lateApproval: { message: 'Kampanya siz yazarken onaylandı', details: frozen },
 }
 
@@ -183,24 +184,43 @@ export function useDraft(id: string) {
     if (made.includes('text')) edited.text = false
     else if (textFields.some(isNew)) edited.text = true
 
-    // The page has said that this brief wasn't applied, and now the audience is gone.
-    const lateBrief = !same(saved.brief, known.saved.brief) && !applyingBrief
-    if (found.lost.length > 0 || (!approved && (found.theirs.length > 0 || lateBrief))) {
-      const notice = approved ? (approvalSent ? 'lateApproval' : 'approved') : found.theirs.length > 0 ? 'changed' : 'lateBrief'
-      const isLost = (field: Field) => found.lost.includes(field)
+    // The page has said that a brief of ours wasn't applied, and now the audience is gone.
+    const newBrief = !same(saved.brief, known.saved.brief)
+    const lateBrief = newBrief && sent.some(({ values }) => same(values.brief, saved.brief))
+    const unannounced = newBrief && !applyingBrief && (lateBrief || known.saved.rule !== null)
+    const isLost = (field: Field) => found.lost.includes(field)
+    const texts = [
+      ...(conflict.value?.texts ?? []),
+      ...(['brief', ...textFields] as const).filter(isLost).map((field) => ({ field, text: known.typed[field] })),
+    ]
+    if (approved) {
+      const notice = !approvalSent ? 'approved' : found.lost.length > 0 ? 'lateApproval' : 'ownApproval'
+      freeze(notice, texts, (['rule', 'channels'] as const).filter(isLost))
+    } else if (found.lost.length > 0 || found.theirs.length > 0 || unannounced) {
+      const notice = found.theirs.length === 0 && lateBrief ? 'lateBrief' : 'changed'
       conflict.value = {
         ...notices[notice],
         changed: notice === 'changed' ? fields.filter((f) => found.theirs.includes(f) || conflict.value?.changed.includes(f)) : [],
-        texts: [
-          ...(conflict.value?.texts ?? []),
-          ...(['brief', ...textFields] as const).filter(isLost).map((field) => ({ field, text: known.typed[field] })),
-        ],
+        texts,
         parts: (['rule', 'channels'] as const).filter((part) => isLost(part) || conflict.value?.parts.includes(part)),
       }
     }
     sent = sent.filter((s) => s.revision >= now.revision)
     if (now.revision > before.revision) approvalSent = false
   }
+
+  /**
+   * The campaign is approved, so an older notice about the draft isn't true any
+   * more. Only texts are left of it, and only those that weren't approved.
+   */
+  function freeze(notice: 'approved' | 'ownApproval' | 'lateApproval', typed: Conflict['texts'], parts: Conflict['parts']) {
+    const approved = formOf(campaign.value!)
+    const texts = typed.filter(({ field, text }) => !same(text, approved[field]))
+    conflict.value = texts.length + parts.length > 0 ? { ...notices[notice], changed: [], texts, parts } : null
+  }
+
+  /** Whether there is another notice than before. One that was closed meanwhile is none. */
+  const hasNewConflict = (seen: Conflict | null) => conflict.value !== null && conflict.value !== seen
 
   /** Loads the campaign. If that fails, the screen may be out of date. */
   async function load(): Promise<boolean> {
@@ -259,7 +279,7 @@ export function useDraft(id: string) {
       if (error instanceof ApiError && error.status < 500 && !isConflict) throw error
       if (!isConflict) on.silence()
       if (!(await find())) return 'unknown'
-      if (conflict.value !== seen) return 'conflict'
+      if (hasNewConflict(seen)) return 'conflict'
       return on.arrived() ? 'done' : 'lost'
     }
   }
@@ -308,7 +328,7 @@ export function useDraft(id: string) {
     // have replaced it on the server.
     if ((unsure.value || (sent.length > 0 && !hasChanges())) && !(await find())) return 'failed'
     if (gone) return 'failed'
-    if (conflict.value !== seen || isApproved()) return 'conflict'
+    if (hasNewConflict(seen) || isApproved()) return 'conflict'
 
     const edit = { ...changes.value }
     const names = Object.keys(edit) as Part[]
@@ -379,7 +399,7 @@ export function useDraft(id: string) {
     const { revision } = campaign.value!
     return finish(
       await change(() => approveCampaign(id, revision, confirmed), {
-        answer: () => {},
+        answer: () => freeze('ownApproval', conflict.value?.texts ?? [], []),
         silence: () => (approvalSent = true),
         arrived: isApproved,
       }),

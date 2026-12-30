@@ -1,6 +1,6 @@
 import { flushPromises } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { finished } from '../testing/data'
+import { finished, onlyBrief } from '../testing/data'
 import { draftOfTest } from '../testing/draft'
 import { apiError, fakeApi, json, later, noAnswer, noConnection } from '../testing/fakeApi'
 
@@ -524,6 +524,27 @@ describe('a request of ours that arrives late', () => {
     expect(draft.conflict.value).toMatchObject({ message: 'Önceki isteğiniz geç de olsa uygulandı', texts: [], parts: [] })
   })
 
+  it('a brief: is not meant when somebody else applies the same one that was only typed here', async () => {
+    const { api, draft } = await open(onlyBrief())
+    draft.form.brief = 'Aynı istek'
+    elsewhere(api, { brief: 'Aynı istek' })
+    await draft.load()
+    expect(draft.briefChanged.value).toBe(false)
+    expect(draft.conflict.value).toBeNull()
+  })
+
+  it('a brief: is not meant either when it was another one, but the audience does not vanish without a word', async () => {
+    const { api, draft } = await open()
+    draft.form.brief = 'İlk istek'
+    api.once('PATCH', noConnection)
+    expect(await draft.saveBrief()).toBe('lost')
+    draft.form.brief = 'Aynı istek'
+    elsewhere(api, { brief: 'Aynı istek', rule: null }, { sms_body: '', email_subject: '', email_body: '' })
+    await draft.load()
+    expect(draft.form.rule).toBeNull()
+    expect(draft.conflict.value).toMatchObject({ message: 'Kampanya başka bir yerde değiştirildi', texts: [], parts: [] })
+  })
+
   // D
   it('a save: a text that was typed back meanwhile stays, and is saved again', async () => {
     const { api, draft } = await open()
@@ -571,6 +592,131 @@ describe('a request of ours that arrives late', () => {
     await pause(600)
     expect(draft.saveState.value).toBe('saved')
     expect(api.state.campaign.draft.sms_body).toBe(before)
+  })
+})
+
+describe('an older notice, when the campaign is approved', () => {
+  const frozen = 'Mesajlar sunucuda kayıtlı olan metinle oluşturuldu ve artık değiştirilemez.'
+
+  /** A text and a condition of ours have been replaced, and the notice is still open. */
+  async function withNotice() {
+    const opened = await open()
+    elsewhere(opened.api, { rule: { conditions: [] } }, { sms_body: 'onların' })
+    opened.draft.save({ sms_body: 'benim', rule: inAnkara })
+    await pause(600)
+    expect(opened.draft.conflict.value).toMatchObject({ changed: ['rule', 'sms_body'], parts: ['rule'] })
+    return opened
+  }
+
+  it('by us: only has the text, and says which one the messages have', async () => {
+    const { draft } = await withNotice()
+    expect(await draft.approve([])).toBe('done')
+    expect(draft.conflict.value).toEqual({
+      message: 'Kampanyayı onayladınız', details: frozen, changed: [], parts: [], texts: [{ field: 'sms_body', text: 'benim' }],
+    })
+  })
+
+  it('by somebody else: the same', async () => {
+    const { api, draft } = await withNotice()
+    api.state.campaign.status = 'approved'
+    await draft.load()
+    expect(draft.conflict.value).toEqual({
+      message: 'Kampanya başka bir yerde onaylandı', details: frozen, changed: [], parts: [], texts: [{ field: 'sms_body', text: 'benim' }],
+    })
+  })
+
+  it('by us, and it lands late: the same, with what was typed since then', async () => {
+    const { api, draft } = await withNotice()
+    api.once('APPROVE', noConnection)
+    expect(await draft.approve([])).toBe('lost')
+    draft.save({ email_body: 'düzeltilmiş' })
+    api.state.campaign.status = 'approved'
+    await pause(600)
+    expect(draft.conflict.value).toEqual({
+      message: 'Kampanya siz yazarken onaylandı', details: frozen, changed: [], parts: [],
+      texts: [{ field: 'sms_body', text: 'benim' }, { field: 'email_body', text: 'düzeltilmiş' }],
+    })
+  })
+
+  it('by us, and only the answer is lost: does not say that somebody was typing', async () => {
+    const { api, draft } = await withNotice()
+    api.once('APPROVE', api.answerLost)
+    await draft.approve([])
+    expect(draft.conflict.value).toMatchObject({ message: 'Kampanyayı onayladınız', details: frozen, texts: [{ text: 'benim' }] })
+  })
+
+  it('leaves out a text that was approved, and is gone without any', async () => {
+    const { api, draft } = await withNotice()
+    draft.save({ sms_body: 'benim ' }) // copied back from the notice
+    expect(await draft.flush()).toBe('saved')
+    expect(draft.conflict.value?.texts).toHaveLength(1)
+    api.once('APPROVE', noConnection)
+    expect(await draft.approve([])).toBe('lost')
+    draft.save({ email_body: 'düzeltilmiş' })
+    api.state.campaign.status = 'approved'
+    await pause(600)
+    expect(draft.conflict.value?.texts).toEqual([{ field: 'email_body', text: 'düzeltilmiş' }])
+
+    const second = await withNotice()
+    second.draft.save({ sms_body: 'benim' })
+    expect(await second.draft.flush()).toBe('saved')
+    expect(await second.draft.approve([])).toBe('done')
+    expect(second.draft.conflict.value).toBeNull()
+  })
+})
+
+describe('an older notice that is closed', () => {
+  async function withNotice() {
+    const opened = await open()
+    elsewhere(opened.api, {}, { sms_body: 'onların' })
+    await opened.draft.load()
+    expect(opened.draft.conflict.value).not.toBeNull()
+    return opened
+  }
+
+  it('is no new conflict while a save is on its way', async () => {
+    const { api, draft } = await withNotice()
+    const slow = later()
+    api.once('PATCH', slow.reply)
+    draft.save({ email_body: 'benim' })
+    const saving = draft.flush()
+    await flushPromises()
+    draft.conflict.value = null
+    elsewhere(api, {}, { email_body: 'benim' }) // it has arrived
+    slow.fail()
+    expect(await saving).toBe('saved')
+    expect(draft.saveState.value).toBe('saved')
+  })
+
+  it('is none while the page finds out what happened to the last save', async () => {
+    const { api, draft } = await withNotice()
+    api.once('PATCH', noConnection)
+    api.once('GET', noConnection)
+    draft.save({ email_body: 'benim' })
+    await pause(600)
+    expect(draft.unsure.value).toBe(true)
+    const reading = later()
+    api.once('GET', reading.reply)
+    const saving = draft.flush()
+    await flushPromises()
+    draft.conflict.value = null
+    reading.answer(json(api.state))
+    expect(await saving).toBe('saved')
+    expect(api.state.campaign.draft.email_body).toBe('benim')
+  })
+
+  it('does not hide a new one', async () => {
+    const { api, draft } = await withNotice()
+    const slow = later()
+    api.once('PATCH', slow.reply)
+    draft.save({ email_body: 'benim' })
+    const saving = draft.flush()
+    await flushPromises()
+    draft.conflict.value = null
+    elsewhere(api, {}, { email_body: 'onların' })
+    slow.answer(apiError(409, 'conflict', 'Kampanya bu arada değişti.'))
+    expect(await saving).toBe('conflict')
+    expect(draft.conflict.value).toMatchObject({ texts: [{ field: 'email_body', text: 'benim' }] })
   })
 })
 

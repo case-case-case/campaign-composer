@@ -176,7 +176,7 @@ function unsaved(): string {
 async function saveBeforeLeaving(): Promise<boolean> {
   const before = conflict.value
   await draft.flush()
-  return conflict.value === before // a new conflict has to be seen first
+  return !conflict.value || conflict.value === before // a new conflict has to be seen first
 }
 const { saving: savesFirst } = useLeaving(asked, unsaved, saveBeforeLeaving, draft.stop)
 </script>

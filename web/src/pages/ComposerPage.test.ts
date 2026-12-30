@@ -337,6 +337,24 @@ describe('leaving the page', () => {
     expect(router.currentRoute.value.fullPath).toBe('/')
   })
 
+  it('goes on if an older notice is closed while it saves', async () => {
+    const api = fakeApi(finished())
+    const { page, router } = await openApp(path)
+    elsewhere(api)
+    await page.get(sms).setValue('benim metnim')
+    await page.get(approve).trigger('click')
+    await flushPromises()
+    const slow = later()
+    api.once('PATCH', slow.reply)
+    await page.get('#email_body').setValue('son anda')
+    const leaving = router.push('/')
+    await flushPromises()
+    await button(page, 'Bu uyarıyı kapat').trigger('click')
+    slow.answer(json(finished({ revision: 10 })))
+    await leaving
+    expect(router.currentRoute.value.fullPath).toBe('/')
+  })
+
   it('asks about a brief that is not applied, also while messages are being generated', async () => {
     const api = fakeApi(withoutText())
     const { page, router } = await openApp(path)
@@ -564,6 +582,78 @@ describe('a campaign that somebody else approves', () => {
 
   it('goes to its page if there is nothing to show', async () => {
     const { router } = await approvedElsewhere((page) => page.get(sms).setValue(finished().campaign.draft.sms_body + ' '))
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe(`${path}/tracking`)
+  })
+})
+
+describe('an older notice, when the campaign is approved', () => {
+  /** Our SMS was replaced by somebody else, and the notice with it is still open. */
+  async function withNotice() {
+    const api = fakeApi(finished())
+    const opened = await openApp(path)
+    elsewhere(api)
+    await opened.page.get(sms).setValue('benim metnim')
+    await opened.page.get(approve).trigger('click')
+    await flushPromises()
+    expect(opened.page.text()).toContain('Değişen: SMS metni.')
+    return { api, ...opened }
+  }
+
+  async function approveHere(page: VueWrapper) {
+    await page.get(approve).trigger('click')
+    await flushPromises()
+    await page.get('[data-testid="confirm-approve"]').trigger('click')
+    await flushPromises()
+  }
+
+  /** Only what is true now, and the text to be copied. */
+  function expectOnlyTheText(page: VueWrapper, texts: string[]) {
+    expect(page.text()).toContain('Mesajlar sunucuda kayıtlı olan metinle oluşturuldu')
+    expect(page.text()).not.toContain('Aşağıda kampanyanın son hali var')
+    expect(page.text()).not.toContain('Değişen:')
+    expect(page.text()).not.toContain('başka bir yerde değiştirildi')
+    expect(page.findAll('textarea').map((t) => [t.element.value, t.element.readOnly])).toEqual(texts.map((text) => [text, true]))
+    expect(document.activeElement?.id).toBe('conflict')
+  }
+
+  it('by the marketer', async () => {
+    const { page, router } = await withNotice()
+    await approveHere(page)
+    expect(router.currentRoute.value.fullPath).toBe(path)
+    expectOnlyTheText(page, ['benim metnim'])
+  })
+
+  /** Something to save, but nothing that could get lost. */
+  async function saveNothingNew(page: VueWrapper) {
+    await page.get('#email_body').setValue(`${valueOf(page, '#email_body')} `)
+    await page.get(approve).trigger('click')
+    await flushPromises()
+  }
+
+  it('by somebody else', async () => {
+    const { api, page } = await withNotice()
+    api.state.campaign.status = 'approved'
+    await saveNothingNew(page)
+    expectOnlyTheText(page, ['benim metnim'])
+    expect(page.text()).toContain('Kampanya başka bir yerde onaylandı')
+  })
+
+  it('by the marketer, late', async () => {
+    const { api, page } = await withNotice()
+    api.once('APPROVE', noConnection)
+    await approveHere(page)
+    expect(page.text()).toContain('Kampanya henüz onaylanmadı')
+    api.state.campaign.status = 'approved'
+    await saveNothingNew(page)
+    expectOnlyTheText(page, ['benim metnim'])
+    expect(page.text()).not.toContain('başka bir yerde')
+  })
+
+  it('has nothing to show if the marketer has put the text back before', async () => {
+    const { page, router } = await withNotice()
+    await page.get(sms).setValue('benim metnim')
+    await approveHere(page)
     await flushPromises()
     expect(router.currentRoute.value.fullPath).toBe(`${path}/tracking`)
   })
