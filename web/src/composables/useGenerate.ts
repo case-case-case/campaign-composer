@@ -1,5 +1,5 @@
-import { ref, shallowRef } from 'vue'
-import { messageOf, openGeneration, type Channel, type Counts, type DraftText, type Part } from '../api'
+import { computed, ref, shallowRef } from 'vue'
+import { ApiError, openGeneration, type Channel, type Counts, type DraftText, type Part } from '../api'
 import { readEvents } from '../sse'
 import type { Draft } from './useDraft'
 
@@ -12,9 +12,13 @@ export interface Segment {
 
 export type Step = 'audience' | 'counts' | 'text'
 
-export type Generator = ReturnType<typeof useGenerate>
+export const stepNames: Record<Step, string> = {
+  audience: 'Hedef kitle belirleniyor',
+  counts: 'Kişiler sayılıyor',
+  text: 'Mesajlar yazılıyor',
+}
 
-const lost = 'Bağlantı kesildi. Gelen metin kaydedilmedi, tekrar deneyin.'
+export type Generator = ReturnType<typeof useGenerate>
 
 const noText = (): DraftText => ({ sms_body: '', email_subject: '', email_body: '' })
 
@@ -29,6 +33,7 @@ export function useGenerate(draft: Draft) {
   const again = ref(false) // the first text didn't pass the checks
   const error = ref('')
   let controller: AbortController | null = null
+  let reached = 0 // the last revision that the server has told us about
 
   /** Generates and loads the result. It returns whether there is a new text. */
   async function start(what: Part): Promise<boolean> {
@@ -49,37 +54,57 @@ export function useGenerate(draft: Draft) {
   }
 
   async function run(what: Part, signal: AbortSignal): Promise<boolean> {
-    // The page shows by itself what couldn't be saved.
-    if (!(await draft.flush()) || signal.aborted) return false
+    const outcome = await draft.flush()
+    if (signal.aborted || outcome === 'conflict') return false // the page shows the conflict
+    // A new audience replaces what the server has refused. New messages don't.
+    if (outcome === 'failed' || (outcome === 'refused' && what === 'messages')) {
+      error.value = 'Son değişiklikler kaydedilemediği için başlatılmadı.'
+      return false
+    }
+
+    reached = draft.campaign.value!.revision
     let opened = false
     let final = false
+    let broken = false
     try {
-      const response = await openGeneration(draft.id, draft.campaign.value!.revision, what, signal)
+      const response = await openGeneration(draft.id, reached, what, signal)
       opened = true
       await readEvents(response, (name, data) => {
         final ||= name === 'content_final'
         take(name, data)
       })
       // A stream that just ends means that the server was stopped.
-      if (!final && !error.value) error.value = lost
+      broken = !final && !error.value
     } catch (reason) {
       if (signal.aborted) return false
-      if (!final) error.value = opened ? lost : messageOf(reason)
+      // The server answers with an error only if it hasn't started.
+      if (reason instanceof ApiError) error.value = reason.message
+      else broken = !final
     }
     if (!final) text.value = noText()
-    // Both after a success and after a failure the server knows more than we do.
-    await draft.load()
-    if (final) {
+
+    // The server knows more than we do, whatever has happened.
+    const loaded = await draft.load({ quiet: true })
+    const ours = loaded && draft.campaign.value!.revision === reached
+    if (final && ours) {
       draft.edited.text = false
       if (what === 'all') draft.edited.audience = false
     }
+    if (broken) error.value = `${opened ? 'Bağlantı kesildi.' : 'Sunucudan yanıt alınamadı.'} ${whatIsKnown(loaded, ours)}`
     return final
+  }
+
+  function whatIsKnown(loaded: boolean, ours: boolean): string {
+    if (!loaded) return 'Yeni metnin kaydedilip kaydedilmediği bilinmiyor.'
+    // Another revision can be the end of this generation, or somebody else's change.
+    return ours ? 'Yeni metin kaydedilmedi, tekrar deneyin.' : 'Aşağıda kampanyanın son hali var.'
   }
 
   function take(name: string, data: unknown) {
     switch (name) {
       case 'segment':
         segment.value = data as Segment
+        reached = (data as { revision: number }).revision
         step.value = 'counts'
         break
       case 'audience':
@@ -95,6 +120,9 @@ export function useGenerate(draft: Draft) {
         text.value = noText()
         again.value = true
         break
+      case 'content_final':
+        reached = (data as { revision: number }).revision
+        break
       case 'error':
         error.value = (data as { message: string }).message
         break
@@ -106,5 +134,11 @@ export function useGenerate(draft: Draft) {
     controller?.abort()
   }
 
-  return { running, part, step, segment, counts, text, again, error, start, stop }
+  /** For a screen reader: the step that is running, or why the last one failed. */
+  const news = computed(() => {
+    if (!running.value) return error.value
+    return again.value ? 'Metin yeniden yazılıyor' : stepNames[step.value]
+  })
+
+  return { running, part, step, segment, counts, text, again, error, news, start, stop }
 }

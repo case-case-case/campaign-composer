@@ -6,13 +6,12 @@ import { formatNumber } from '../format'
 import { goTo } from '../goTo'
 import ConfirmDialog from './ConfirmDialog.vue'
 
-const props = defineProps<{ draft: Draft; running: boolean; briefChanged: boolean }>()
+const props = defineProps<{ draft: Draft; running: boolean; leaving?: boolean }>()
 
 const { draft } = props
 const { ticked, confirmations, missing, reasons, ready, busy, asking, refusal, ask, cancel, confirm } = useApproval(
   draft,
   toRef(props, 'running'),
-  toRef(props, 'briefChanged'),
 )
 const title = useTemplateRef('title')
 const open = ref(false) // a wide window always shows the list
@@ -38,15 +37,17 @@ watch(state, (words) => {
   if (draft.saveState.value !== 'saving') settled.value = words
 }, { immediate: true })
 
-const saving = computed(
-  () =>
-    ({
+const saving = computed(() => {
+  if (props.leaving) return 'Sayfadan çıkmadan önce kaydediliyor.'
+  return (
+    {
       saved: 'Tüm değişiklikler kaydedildi.',
       saving: 'Kaydediliyor.',
       refused: 'Bazı değişiklikler kaydedilmedi.',
-      failed: `Kaydedilmedi. ${draft.failure.value}`,
-    })[draft.saveState.value],
-)
+      failed: `${draft.unsure.value ? 'Kaydedildiği doğrulanamadı.' : 'Kaydedilmedi.'} ${draft.failure.value}`,
+    }
+  )[draft.saveState.value]
+})
 
 /** The numbers of what an approval would send, or nothing while they can change. */
 const outcome = computed(() => {
@@ -76,7 +77,7 @@ const hasList = computed(() => !props.running && reasons.value.length + confirma
         </button>
       </div>
       <p class="quiet" :class="{ wide: draft.saveState.value === 'saved' }">
-        {{ saving }}
+        <span :role="leaving ? 'status' : undefined">{{ saving }}</span>
         <button v-if="draft.saveState.value === 'failed'" type="button" class="link" @click="draft.flush()">Tekrar dene</button>
       </p>
 

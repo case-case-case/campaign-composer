@@ -1,6 +1,7 @@
-import { computed, reactive, ref, shallowReactive, shallowRef } from 'vue'
+import { computed, onScopeDispose, reactive, ref, shallowReactive, shallowRef } from 'vue'
 import {
   ApiError,
+  approveCampaign,
   getCampaign,
   messageOf,
   saveCampaign,
@@ -13,226 +14,351 @@ import {
   type Rule,
   type TextField,
 } from '../api'
-import { normal } from '../format'
+import { canonical, same } from '../same'
 
 /** How long typing has to stop before a save. */
 const pause = 600
 
+type Part = keyof Edit
+
 const textFields = ['sms_body', 'email_subject', 'email_body'] as const
 
-/** Where the server reports a problem with each part of an edit. */
-const reportedAs: Record<keyof Edit, string> = {
+/** What is saved by itself, and where the server reports a problem with it. */
+const reportedAs: Record<Part, string> = {
   rule: 'audience',
   channels: 'channels',
   sms_body: 'sms_body',
   email_subject: 'email_subject',
   email_body: 'email_body',
 }
+const parts = Object.keys(reportedAs) as Part[]
 
-/** What is on the screen. It can be ahead of the server. */
+/** What can be changed on the page. The brief is only saved by a button. */
 interface Form extends DraftText {
+  brief: string
   rule: Rule | null
   channels: Channel[]
 }
 
-/** Somebody else has changed the campaign. The texts are what we couldn't save. */
+const formOf = (c: Campaign): Form => ({ brief: c.brief, rule: c.rule, channels: c.channels, ...c.draft })
+
+/** Somebody else has changed or approved the campaign, and this is what we had on the page. */
 export interface Conflict {
   message: string
-  texts: { field: TextField; text: string }[]
+  texts: { field: TextField | 'brief'; text: string }[]
+  parts: ('rule' | 'channels')[]
 }
 
-type Outcome = 'saved' | 'refused' | 'failed' | 'conflict'
+/** A request that was sent, and how to see in the campaign that it has arrived. */
+interface Doubt {
+  arrived: (now: Campaign) => boolean
+  /** Runs once it is known that the server has done it. */
+  done: (now: Campaign) => void
+}
+
+/** How a change ended: `lost` is known not to have arrived, `unknown` may have. */
+export type Result = 'done' | 'lost' | 'unknown' | 'conflict'
+
+/** How saving ended. After `refused`, everything else is saved. */
+export type Outcome = 'saved' | 'refused' | 'failed' | 'conflict'
 
 export type Draft = ReturnType<typeof useDraft>
 
 /**
- * Holds one campaign and saves what the marketer changes, one request at a time
- * and always with the newest revision. The server decides what is valid; this
- * only keeps track of what it has answered and what it hasn't seen yet.
+ * Holds one campaign and saves what the marketer changes, one request at a time.
+ *
+ * Three things are kept apart: `form` is what is on the screen, `saved` is the
+ * part of it that the server has confirmed, and `campaign` with `review` is the
+ * last answer of the server. What isn't saved follows from the first two. The
+ * server decides what is valid, and nothing that was typed is ever thrown away
+ * without being shown.
  */
 export function useDraft(id: string) {
-  /** The last answer of the server. Both always belong together. */
   const campaign = shallowRef<Campaign | null>(null)
   const review = shallowRef<Review | null>(null)
-  const form = shallowReactive<Form>({ rule: null, channels: [], sms_body: '', email_subject: '', email_body: '' })
+  const form = shallowReactive<Form>({ brief: '', rule: null, channels: [], sms_body: '', email_subject: '', email_body: '' })
+  const saved = shallowReactive<Form>({ ...form })
 
-  const waiting = shallowRef<Edit>({}) // changed, and not sent yet
-  const onItsWay = shallowRef<Edit>({})
-  const refused = shallowRef<Partial<Record<keyof Edit, string>>>({})
+  /** What the server has refused. It counts only until that part is changed again. */
+  const refusals = shallowRef<Partial<Record<Part, { value: unknown; message: string }>>>({})
   const failure = ref('') // why the last save got no usable answer
+  /** The server may have done something that we don't know of. */
+  const unsure = ref(false)
+  let doubts: Doubt[] = []
+
   const loadError = shallowRef<{ message: string; missing: boolean } | null>(null)
   const conflict = shallowRef<Conflict | null>(null)
-  /** Whether the marketer may have changed this since it was generated. */
+  /** Whether somebody may have changed this by hand since it was generated here. */
   const edited = reactive({ audience: true, text: true })
 
   let timer: ReturnType<typeof setTimeout> | undefined
   let request: Promise<Outcome> | null = null
 
-  /** Whether the review is about what is on the screen, or can be soon. */
-  function stateOf(part: keyof Edit): 'saved' | 'saving' | 'unsaved' {
-    if (part in refused.value) return 'unsaved'
-    if (!(part in waiting.value) && !(part in onItsWay.value)) return 'saved'
-    return failure.value ? 'unsaved' : 'saving'
-  }
+  // What the marketer has chosen to leave behind must not be saved later.
+  let gone = false
+  onScopeDispose(() => {
+    gone = true
+    clearTimeout(timer)
+  })
+
+  /* What follows from the states -------------------------------------------- */
+
+  const isOpen = (part: Part) => canonical(form[part]) !== canonical(saved[part])
+
+  const refused = computed(() => {
+    const now: Partial<Record<Part, string>> = {}
+    for (const part of parts) {
+      const refusal = refusals.value[part]
+      if (refusal && isOpen(part) && canonical(refusal.value) === canonical(form[part])) now[part] = refusal.message
+    }
+    return now
+  })
+
+  /** What has to be sent. */
+  const changes = computed(
+    () => Object.fromEntries(parts.filter((p) => isOpen(p) && !(p in refused.value)).map((p) => [p, form[p]])) as Edit,
+  )
+  const hasChanges = () => Object.keys(changes.value).length > 0
+  const briefChanged = computed(() => campaign.value !== null && !same(form.brief, campaign.value.brief))
+
   const saveState = computed(() => {
     if (failure.value) return 'failed'
-    if (Object.keys({ ...waiting.value, ...onItsWay.value }).length > 0) return 'saving'
+    if (unsure.value || hasChanges()) return 'saving'
     return Object.keys(refused.value).length > 0 ? 'refused' : 'saved'
   })
 
-  /** Takes a new state of the campaign, but leaves the form alone. */
+  /** Whether the review is about what is on the screen, or will be soon. */
+  function stateOf(part: Part): 'saved' | 'saving' | 'unsaved' {
+    if (!isOpen(part)) return 'saved'
+    return part in refused.value || failure.value ? 'unsaved' : 'saving'
+  }
+
+  /* What the server says ---------------------------------------------------- */
+
   function accept(answer: CampaignAnswer) {
     campaign.value = answer.campaign
     review.value = answer.review
   }
 
-  /** Shows the state of the server, and forgets what wasn't saved. */
-  function reset(answer: CampaignAnswer) {
+  /** Puts the campaign on the screen. A brief that is being typed stays there. */
+  function show(answer: CampaignAnswer) {
+    const typing = briefChanged.value && answer.campaign.status === 'draft'
+    const { brief } = form
     clearTimeout(timer)
+    timer = undefined
     accept(answer)
-    const { rule, channels, draft } = answer.campaign
-    Object.assign(form, { rule, channels, ...draft })
-    waiting.value = {}
-    onItsWay.value = {}
-    refused.value = {}
-    failure.value = ''
-    loadError.value = null
+    Object.assign(form, formOf(answer.campaign))
+    Object.assign(saved, form)
+    if (typing) form.brief = brief
+    refusals.value = {}
+    edited.audience = edited.text = true
   }
 
-  /** Loads the campaign. If that fails, what is on the screen may be out of date. */
-  async function load(): Promise<boolean> {
+  /** What is on the screen and neither saved nor in the campaign as it is now. */
+  function lostTo(now: Campaign): Omit<Conflict, 'message'> {
+    const theirs = formOf(now)
+    const lost = parts.filter((part) => isOpen(part) && !same(form[part], theirs[part]))
+    const texts: Conflict['texts'] = textFields.filter((f) => lost.includes(f)).map((field) => ({ field, text: form[field] }))
+    if (now.status === 'approved' && briefChanged.value) texts.unshift({ field: 'brief', text: form.brief })
+    return { texts, parts: (['rule', 'channels'] as const).filter((part) => lost.includes(part)) }
+  }
+
+  /**
+   * Compares the campaign with what we know. It is the same, or has what we have
+   * sent, or was changed by somebody else. Then it is shown as it is now, and
+   * what we had is set aside.
+   */
+  function compare(answer: CampaignAnswer, quiet = false): 'same' | 'changed' | Doubt {
+    const [now, before] = [answer.campaign, campaign.value]
+    unsure.value = false
+    failure.value = ''
+    loadError.value = null
+    if (before && now.revision === before.revision && now.status === before.status) {
+      accept(answer)
+      return 'same'
+    }
+    const ours = doubts.findLast((doubt) => doubt.arrived(now))
+    doubts = []
+    if (ours) {
+      accept(answer)
+      ours.done(now)
+      return ours
+    }
+    if (before) {
+      const lost = lostTo(now)
+      if (!quiet || lost.texts.length + lost.parts.length > 0) {
+        conflict.value = {
+          message: now.status === 'approved' ? 'Kampanya başka bir yerde onaylandı' : 'Kampanya başka bir yerde değiştirildi',
+          texts: [...(conflict.value?.texts ?? []), ...lost.texts],
+          parts: [...new Set([...(conflict.value?.parts ?? []), ...lost.parts])],
+        }
+      }
+    }
+    show(answer)
+    return 'changed'
+  }
+
+  /**
+   * Loads the campaign. If that fails, the screen may be out of date. `quiet` is
+   * for the end of a generation, where a change isn't news.
+   */
+  async function load({ quiet = false } = {}): Promise<boolean> {
     try {
-      reset(await getCampaign(id))
-      return true
+      compare(await getCampaign(id), quiet)
     } catch (error) {
       loadError.value = { message: messageOf(error), missing: error instanceof ApiError && error.status === 404 }
       return false
+    }
+    if (hasChanges()) plan()
+    return true
+  }
+
+  /* Sending ----------------------------------------------------------------- */
+
+  /**
+   * Sends a change. Without an answer only the campaign can tell whether it has
+   * arrived, so that is what we ask next. A refusal of the server is thrown.
+   */
+  async function change(send: () => Promise<CampaignAnswer>, doubt: Doubt): Promise<Result> {
+    try {
+      const answer = await send()
+      doubts = []
+      accept(answer)
+      doubt.done(answer.campaign)
+      return 'done'
+    } catch (error) {
+      // A server that breaks can have saved it before.
+      if (error instanceof ApiError && error.status < 500 && error.status !== 409) throw error
+      doubts.push(doubt)
+      const found = await find()
+      if (found === 'unknown') return 'unknown'
+      if (found === 'changed') return 'conflict'
+      return found === doubt ? 'done' : 'lost'
+    }
+  }
+
+  async function find(): Promise<ReturnType<typeof compare> | 'unknown'> {
+    unsure.value = true
+    try {
+      return compare(await getCampaign(id))
+    } catch (error) {
+      failure.value = messageOf(error)
+      return 'unknown'
     }
   }
 
   /** Shows an edit at once and saves it when typing has stopped. */
   function save(edit: Edit) {
     Object.assign(form, edit)
-    waiting.value = { ...waiting.value, ...edit }
-    refused.value = without(refused.value, edit)
     if (edit.rule || edit.channels) edited.audience = true
     if (textFields.some((field) => field in edit)) edited.text = true
-    clearTimeout(timer)
-    timer = setTimeout(() => {
-      timer = undefined
-      void next()
-    }, pause)
+    plan()
   }
 
-  /** Sends what is waiting, unless a request is on its way: that one goes on with it. */
+  function plan() {
+    clearTimeout(timer)
+    timer = setTimeout(() => void next(), pause)
+  }
+
+  /** Sends what is open, unless a request is on its way: that one goes on with it. */
   function next(): Promise<Outcome> {
-    if (request) return request
+    if (gone) return Promise.resolve('failed')
     clearTimeout(timer)
     timer = undefined
-    request = send().finally(() => {
+    request ??= send().finally(() => {
       request = null
-      if (!failure.value && !timer && Object.keys(waiting.value).length > 0) void next()
+      if (!failure.value && !timer && hasChanges()) void next()
     })
     return request
   }
 
   async function send(): Promise<Outcome> {
-    const edit = waiting.value
-    if (Object.keys(edit).length === 0) return 'saved'
-    onItsWay.value = edit
-    waiting.value = {}
     failure.value = ''
+    if (unsure.value) {
+      const found = await find()
+      if (found === 'unknown') return 'failed'
+      if (found === 'changed') return 'conflict'
+    }
+    const edit = { ...changes.value }
+    const sent = Object.keys(edit) as Part[]
+    if (sent.length === 0) return 'saved'
+    const { revision } = campaign.value!
     try {
-      accept(await saveCampaign(id, campaign.value!.revision, edit))
-      onItsWay.value = {}
-      return 'saved'
+      const result = await change(() => saveCampaign(id, revision, edit), {
+        arrived: (now) =>
+          now.status === 'draft' && now.revision === revision + 1 && sent.every((part) => same(edit[part], formOf(now)[part])),
+        // Compared with what was sent: the server may store it a little differently.
+        done: () => void Object.assign(saved, edit),
+      })
+      if (result === 'conflict') return 'conflict'
+      // With a new revision an earlier save of ours came late, and this one goes on.
+      const stuck = result === 'lost' && campaign.value!.revision === revision && sent.some((part) => isOpen(part))
+      if (stuck) failure.value = 'Sunucudan yanıt alınamadı.'
+      return failure.value ? 'failed' : 'saved'
     } catch (error) {
-      const problems = error instanceof ApiError && error.status === 400 ? error.problems : []
-      const wrong = Object.fromEntries(
-        (Object.keys(edit) as (keyof Edit)[]).flatMap((part) => {
-          const problem = problems.find((p) => p.field === reportedAs[part])
-          return problem ? [[part, problem.message]] : []
-        }),
-      )
-      if (error instanceof ApiError && error.status === 409) return await takeOver()
-
-      // What was typed meanwhile wins over what we have just tried to save.
-      const rest = without(edit, wrong)
-      waiting.value = { ...rest, ...waiting.value }
-      onItsWay.value = {}
-      refused.value = { ...refused.value, ...without(wrong, waiting.value) }
-      if (Object.keys(wrong).length > 0) return 'refused'
+      const problems = error instanceof ApiError ? error.problems : []
+      const wrong = sent.flatMap((part) => {
+        const problem = problems.find((p) => p.field === reportedAs[part])
+        return problem ? [[part, { value: edit[part], message: problem.message }] as const] : []
+      })
+      refusals.value = { ...refusals.value, ...Object.fromEntries(wrong) }
+      if (wrong.length > 0) return 'refused'
       failure.value = messageOf(error)
       return 'failed'
     }
   }
 
-  /**
-   * After a conflict: shows the campaign as it is now and keeps our text aside.
-   * `brief` is the one that we tried to save, if it was that.
-   */
-  async function takeOver(brief?: string): Promise<Outcome> {
-    const known = campaign.value!.revision
-    let answer: CampaignAnswer
-    try {
-      answer = await getCampaign(id)
-    } catch (error) {
-      waiting.value = { ...onItsWay.value, ...waiting.value }
-      onItsWay.value = {}
-      if (Object.keys(waiting.value).length > 0) failure.value = messageOf(error)
-      else loadError.value = { message: messageOf(error), missing: false }
-      return 'failed'
-    }
-    const ours = Object.keys({ ...refused.value, ...onItsWay.value, ...waiting.value }) as (keyof Edit)[]
-    const theirs: Form = { ...answer.campaign, ...answer.campaign.draft }
-    const lost = ours.filter((part) => !same(form[part], theirs[part]))
-    const texts = textFields.filter((field) => lost.includes(field)).map((field) => ({ field, text: form[field] }))
-    reset(answer)
-    // The one change since then can be our own save, whose answer got lost.
-    const arrived = brief === undefined ? ours.length > 0 && lost.length === 0 : same(brief, answer.campaign.brief)
-    if (arrived && answer.campaign.revision === known + 1) return 'saved'
-
-    edited.audience = edited.text = true
-    const message =
-      answer.campaign.status === 'approved' ? 'Kampanya başka bir yerde onaylandı' : 'Kampanya başka bir yerde değiştirildi'
-    conflict.value = { message, texts: [...(conflict.value?.texts ?? []), ...texts] }
-    return 'conflict'
-  }
-
-  /** Sends everything that isn't saved yet and waits for it. False: something still isn't. */
-  async function flush(): Promise<boolean> {
-    while (request || Object.keys(waiting.value).length > 0) {
+  /** Sends everything that isn't saved yet and waits for it. */
+  async function flush(): Promise<Outcome> {
+    while (request || unsure.value || failure.value || hasChanges()) {
       const outcome = await next()
-      if (outcome === 'failed' || outcome === 'conflict') return false
+      if (outcome === 'failed' || outcome === 'conflict') return outcome
     }
-    return saveState.value === 'saved'
+    return saveState.value === 'saved' ? 'saved' : 'refused'
   }
 
-  /** Saves a new brief. The server clears the audience and all text for it. */
-  async function saveBrief(brief: string): Promise<boolean> {
-    if (!(await flush())) return false
-    try {
-      reset(await saveCampaign(id, campaign.value!.revision, { brief }))
-      return true
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 409) return (await takeOver(brief)) === 'saved'
-      throw error
-    }
+  /**
+   * Saves the brief. The server clears the audience and all text for it, so what
+   * it has refused before doesn't matter. `unsaved`: something else has to be
+   * saved first, and the brief wasn't sent.
+   */
+  async function saveBrief(): Promise<Result | 'unsaved'> {
+    const outcome = await flush()
+    if (outcome === 'conflict') return 'conflict'
+    if (outcome === 'failed') return 'unsaved'
+    const { brief } = form
+    const { revision } = campaign.value!
+    return finish(
+      await change(() => saveCampaign(id, revision, { brief }), {
+        arrived: (now) => now.status === 'draft' && now.revision === revision + 1 && now.rule === null && same(brief, now.brief),
+        done: (now) => {
+          form.brief = now.brief
+          show({ campaign: now, review: review.value! })
+        },
+      }),
+    )
+  }
+
+  /** Approves this revision. The page has to have saved everything before. */
+  async function approve(confirmed: string[]): Promise<Result> {
+    const { revision } = campaign.value!
+    return finish(
+      await change(() => approveCampaign(id, revision, confirmed), {
+        arrived: (now) => now.status === 'approved' && now.revision === revision,
+        done: () => {},
+      }),
+    )
+  }
+
+  /** After a brief or an approval, nothing on the screen is certain any more. */
+  function finish(result: Result): Result {
+    if (result === 'unknown') loadError.value = { message: failure.value, missing: false }
+    return result
   }
 
   return {
     id, campaign, review, form, edited,
-    saveState, stateOf, refused, failure, loadError, conflict,
-    accept, load, save, flush, saveBrief, takeOver,
+    saveState, stateOf, refused, failure, unsure, briefChanged, loadError, conflict,
+    load, save, flush, saveBrief, approve,
   }
-}
-
-function without<T extends object>(from: T, parts: object): T {
-  return Object.fromEntries(Object.entries(from).filter(([name]) => !(name in parts))) as T
-}
-
-/** What the server does to a text isn't a change by somebody else. */
-function same(ours: unknown, theirs: unknown): boolean {
-  if (typeof ours === 'string') return normal(ours) === theirs
-  return JSON.stringify(ours) === JSON.stringify(theirs)
 }

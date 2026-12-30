@@ -58,6 +58,40 @@ describe('CampaignsPage', () => {
     expect(api.sent('GENERATE').map((c) => c.body)).toEqual([{ revision: 1, part: 'all' }])
   })
 
+  it('asks before a brief is lost, with a link, a reload and "Vazgeç"', async () => {
+    const api = fakeApi(finished())
+    const { page, router } = await openApp('/')
+    const reload = () => {
+      const event = new Event('beforeunload', { cancelable: true })
+      window.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+    await button(page, 'Yeni kampanya').trigger('click')
+    expect(reload()).toBe(false)
+    await button(page, 'Vazgeç').trigger('click')
+
+    await button(page, 'Yeni kampanya').trigger('click')
+    await page.get('[data-testid="brief"]').setValue('Uzun uzun yazılmış bir istek')
+    expect(reload()).toBe(true)
+    await button(page, 'Vazgeç').trigger('click')
+    await button(page, 'Yazmaya devam et').trigger('click')
+    await flushPromises()
+    expect(page.get<HTMLTextAreaElement>('[data-testid="brief"]').element.value).toBe('Uzun uzun yazılmış bir istek')
+
+    const leaving = router.push(`/campaigns/${id}`)
+    await flushPromises()
+    await button(page, 'Sayfada kal').trigger('click')
+    await leaving
+    expect(router.currentRoute.value.fullPath).toBe('/')
+
+    await button(page, 'Vazgeç').trigger('click')
+    await button(page, 'Sil').trigger('click')
+    await flushPromises()
+    expect(page.find('[data-testid="brief"]').exists()).toBe(false)
+    expect(reload()).toBe(false)
+    expect(api.sent('CREATE')).toHaveLength(0)
+  })
+
   it('leaves the judgement about a brief to the server', async () => {
     const api = fakeApi(finished())
     api.once('CREATE', () => apiError(400, 'bad_input', 'Sorun var.', { problems: [{ field: 'brief', code: 'empty', message: 'Kampanya isteği boş.' }] }))

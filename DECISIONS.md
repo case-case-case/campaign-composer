@@ -250,13 +250,13 @@ That alone isn't enough. A website can make its own domain name point to `127.0.
 
 ## 23. The browser never decides whether a message is valid
 
-**Decision:** the web app saves what the marketer types, 600 ms after the last change, and shows what the server answers: problems, confirmations, counts, the number of SMS and the texts of the sample recipients. It has no rules of its own for lengths, variables, links or conditions. While a save is on its way it says that the numbers are being updated. An approval first saves and waits for the answer.
+**Decision:** the web app saves what the marketer types, 600 ms after the last change, and shows what the server answers: problems, confirmations, counts, the length of each text, the number of SMS and the texts of the sample recipients. It has no rules of its own for lengths, variables, links or conditions. While a save is on its way it says that the numbers are being updated. An approval first saves and waits for the answer.
 
 **Alternatives:** check the text in the browser too, for an answer at every key; check it only in the browser, and again in the approval.
 
 **Why:** the length limit is about the longest text of a real person in the audience. The browser doesn't have those people and shouldn't get them. The same rules in two languages would drift apart, and the marketer would see "ready" for something that the approval then refuses. With one place that decides, the page shows what the approval checks.
 
-**Cost:** the answer comes about a second after typing instead of at once, and every pause costs a review of the whole audience. Without a connection nothing is checked; the page keeps the text and says that it isn't saved. The page still counts the characters of the sample texts for a text that isn't too long, although the review has the length of the longest one. One hint repeats a limit of the server, 1 to 365 days, because its message for a wrong condition doesn't say which value is wrong.
+**Cost:** the answer comes about a second after typing instead of at once, and every pause costs a review of the whole audience. Without a connection nothing is checked; the page keeps the text and says that it isn't saved. One hint repeats a limit of the server, 1 to 365 days, because its message for a wrong condition doesn't say which value is wrong.
 
 The page does decide when to ask: it blocks the approval while something isn't saved, and it keeps the last channel on.
 
@@ -269,3 +269,13 @@ The page does decide when to ask: it blocks the approval while something isn't s
 **Why:** the provider only tells us that it took a message, not that it arrived. If an unclear message were called failed, somebody might send it again by hand, and the person could get it twice. `EventSource` reports every failure in the same way, so it can't tell an unknown campaign from a server that is away. It also sees nothing wrong with a connection that is open but silent. The page takes 10 seconds without numbers for a lost connection.
 
 **Cost:** the words need explanations, which the page has for each state. Every reconnection costs one more request. The numbers are live, but the recipient list isn't: it says when it was loaded, and changes when the marketer asks or when the campaign is completed. Only a person who was just taken out is followed. The api can't return a single message, so finding that row can take a few requests. An open page holds one connection while a campaign is being sent, and browsers allow about six to one address.
+
+## 25. After a lost answer, the page asks the campaign
+
+**Decision:** the web app keeps three things apart: what is typed, what of it the server has confirmed, and requests that got no answer. After a lost answer or a 409 it loads the campaign, and compares its revision and content with what was sent. Either our own change has arrived, or nothing has, or somebody else was faster. Only then it shows the campaign as it is now, names what we had changed, and shows the typed texts so that they can be copied. If the campaign can't be loaded either, the page says that it doesn't know.
+
+**Alternatives:** send again, and take every 409 for a change by somebody else; an ID for each request that the server remembers; merge both versions.
+
+**Why:** a request can arrive although its answer doesn't. Sent again, it gets a 409, and the marketer would read that somebody else has changed the campaign when it was their own save. Every change raises the revision by one, so exactly one higher with our content is ours. Merging could put a text next to an audience that it wasn't written for.
+
+**Cost:** somebody else's change with the same content counts as ours, which makes no difference to the campaign. A lost change to the audience or the channels is only named, because the words for a condition come from the server, which hasn't seen it.

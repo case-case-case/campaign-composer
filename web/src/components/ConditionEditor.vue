@@ -61,8 +61,8 @@ function changeEvent(value: string) {
         >
           <option value="cart_add yes">Sepete ürün ekledi</option>
           <option value="cart_add no">Sepete ürün eklemedi</option>
-          <option value="purchase yes">Satın alma yaptı</option>
-          <option value="purchase no">Satın alma yapmadı</option>
+          <option value="purchase yes">Satın aldı</option>
+          <option value="purchase no">Satın almadı</option>
         </select>
       </div>
       <WholeField label="Son kaç günde" :model-value="condition.within_days" :described-by="problemId" @update:model-value="change({ within_days: $event })" />

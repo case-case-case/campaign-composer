@@ -2,21 +2,27 @@ import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import BriefForm from './BriefForm.vue'
 
-const open = (props: object = {}) =>
-  mount(BriefForm, { props: { saved: 'Eski istek', action: 'Yeniden oluştur', busy: false, problem: '', ...props }, attachTo: document.body })
+function open(props: object = {}) {
+  const form = mount(BriefForm, {
+    props: {
+      saved: 'Eski istek', modelValue: 'Eski istek', action: 'Yeniden oluştur', busy: false, problem: '',
+      'onUpdate:modelValue': (text: string) => form.setProps({ modelValue: text }),
+      ...props,
+    },
+    attachTo: document.body,
+  })
+  return form
+}
 
 describe('BriefForm', () => {
   it('tells whether the brief has changed, and not because of spaces around it', async () => {
     const form = open()
     await form.get('[data-testid="brief"]').setValue('  Eski istek\n')
-    await form.get('[data-testid="generate"]').trigger('click')
+    expect(form.text()).not.toContain('henüz uygulanmadı')
+    expect(form.get('[data-testid="generate"]').text()).toBe('Yeniden oluştur')
     await form.get('[data-testid="brief"]').setValue('Yeni istek')
     expect(form.text()).toContain('henüz uygulanmadı')
-    await form.get('[data-testid="generate"]').trigger('click')
-    expect(form.emitted('submit')).toEqual([
-      ['  Eski istek\n', false],
-      ['Yeni istek', true],
-    ])
+    expect(form.get('[data-testid="generate"]').text()).toBe('İsteği uygula ve yeniden oluştur')
   })
 
   it('can take a change back', async () => {
@@ -25,16 +31,6 @@ describe('BriefForm', () => {
     await form.findAll('button').find((b) => b.text() === 'Değişikliği geri al')!.trigger('click')
     expect(form.get<HTMLTextAreaElement>('[data-testid="brief"]').element.value).toBe('Eski istek')
     expect(form.text()).not.toContain('henüz uygulanmadı')
-  })
-
-  it('takes over a new saved brief only if nothing was typed', async () => {
-    const form = open()
-    const text = form.get<HTMLTextAreaElement>('[data-testid="brief"]')
-    await form.setProps({ saved: 'Başka istek' })
-    expect(text.element.value).toBe('Başka istek')
-    await text.setValue('Benim yazdığım')
-    await form.setProps({ saved: 'Üçüncü istek' })
-    expect(text.element.value).toBe('Benim yazdığım')
   })
 
   it('ties a problem to the field', () => {

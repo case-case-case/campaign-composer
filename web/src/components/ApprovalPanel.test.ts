@@ -1,10 +1,10 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import type { CampaignAnswer } from '../api'
-import { useDraft } from '../composables/useDraft'
 import { button } from '../testing/app'
-import { finished, id, onlyBrief } from '../testing/data'
-import { apiError, fakeApi, later, noConnection } from '../testing/fakeApi'
+import { finished, onlyBrief } from '../testing/data'
+import { draftOfTest } from '../testing/draft'
+import { apiError, fakeApi, json, later, noConnection } from '../testing/fakeApi'
 import ApprovalPanel from './ApprovalPanel.vue'
 
 const everyone = { key: 'targets_everyone', message: 'Hedef kitle çok geniş.' }
@@ -13,9 +13,9 @@ const problem = { field: 'sms_body', code: 'too_long', message: 'SMS çok uzun.'
 
 async function open(start: CampaignAnswer = finished(), props: object = {}) {
   const api = fakeApi(start)
-  const draft = useDraft(id)
+  const { draft } = draftOfTest()
   await draft.load()
-  const panel = mount(ApprovalPanel, { props: { draft, running: false, briefChanged: false, ...props }, attachTo: document.body })
+  const panel = mount(ApprovalPanel, { props: { draft, running: false, ...props }, attachTo: document.body })
   const approve = panel.get<HTMLButtonElement>('[data-testid="approve"]')
   const confirm = panel.get<HTMLButtonElement>('[data-testid="confirm-approve"]')
   const dialog = panel.get('dialog').element as HTMLDialogElement
@@ -55,7 +55,9 @@ describe('ApprovalPanel', () => {
   })
 
   it('is disabled while a change of the brief is not applied', async () => {
-    const { panel, approve } = await open(finished(), { briefChanged: true })
+    const { draft, panel, approve } = await open()
+    draft.form.brief = 'Yeni istek'
+    await flushPromises()
     expect(approve.element.disabled).toBe(true)
     expect(panel.text()).toContain('Kampanya isteğindeki değişiklik uygulanmadı')
   })
@@ -75,6 +77,17 @@ describe('ApprovalPanel', () => {
     await button(panel, 'Tekrar dene').trigger('click')
     await flushPromises()
     expect(panel.get('h2').text()).toBe('Onaya hazır')
+  })
+
+  it('does not claim that nothing is saved if it cannot know', async () => {
+    vi.useFakeTimers()
+    const { api, draft, panel } = await open()
+    api.once('PATCH', api.answerLost)
+    api.once('GET', noConnection)
+    draft.save({ sms_body: 'yeni' })
+    await vi.advanceTimersByTimeAsync(600)
+    expect(panel.text()).toContain('Son değişikliklerin kaydedildiği doğrulanamadı.')
+    expect(panel.text()).not.toMatch(/kaydedilmedi/i)
   })
 
   it('leaves out the problems of a channel that has just been turned off', async () => {
@@ -121,6 +134,56 @@ describe('ApprovalPanel', () => {
     await vi.advanceTimersByTimeAsync(600)
     expect(panel.get<HTMLInputElement>('input[type=checkbox]').element.checked).toBe(false)
     expect(approve.element.disabled).toBe(true)
+  })
+
+  it('also unticks what was ticked while that save was on its way', async () => {
+    vi.useFakeTimers()
+    const { api, draft, panel } = await open(finished({}, { confirmations: [everyone] }))
+    const slow = later()
+    api.once('PATCH', slow.reply)
+    draft.save({ sms_body: 'yeni' })
+    await vi.advanceTimersByTimeAsync(600)
+    const box = panel.get<HTMLInputElement>('input[type=checkbox]')
+    await box.setValue(true)
+    slow.answer(json(finished({ revision: 4 }, { confirmations: [everyone] })))
+    await flushPromises()
+    expect(box.element.checked).toBe(false)
+  })
+
+  it('shows no old numbers while the audience is being saved, or could not be', async () => {
+    vi.useFakeTimers()
+    const { api, draft, panel } = await open()
+    api.once('PATCH', noConnection)
+    draft.save({ rule: { conditions: [] } })
+    await flushPromises()
+    expect(panel.text()).toContain('Kişi sayısı güncelleniyor')
+    expect(panel.get('.row__result').text()).not.toContain('233')
+    await vi.advanceTimersByTimeAsync(600)
+    expect(panel.text()).toContain('değişiklik kaydedilince belli olur')
+    expect(panel.get('.row__result').text()).not.toContain('233')
+  })
+
+  it('does not ask after a save that ended in a conflict', async () => {
+    const { api, draft, approve, dialog } = await open()
+    api.state.campaign.revision = 9
+    draft.save({ sms_body: 'yeni' })
+    await approve.trigger('click')
+    await flushPromises()
+    expect(draft.conflict.value).not.toBeNull()
+    expect(dialog.open).toBe(false)
+  })
+
+  it('leaves it to the conflict when somebody has changed the campaign under the question', async () => {
+    const { api, draft, panel, approve, confirm, dialog } = await open()
+    await approve.trigger('click')
+    await flushPromises()
+    api.state.campaign.revision = 9
+    await confirm.trigger('click')
+    await flushPromises()
+    expect(dialog.open).toBe(false)
+    expect(draft.conflict.value?.message).toBe('Kampanya başka bir yerde değiştirildi')
+    expect(draft.campaign.value?.revision).toBe(9)
+    expect(panel.text()).not.toContain('Yanıt alınamadı')
   })
 
   it('waits for a pending save, and asks with the numbers after it', async () => {
@@ -213,7 +276,7 @@ describe('ApprovalPanel', () => {
   })
 
   it('does not claim to know if it cannot find out', async () => {
-    const { api, panel, approve, confirm } = await open()
+    const { api, draft, panel, approve, confirm } = await open()
     api.once('APPROVE', noConnection)
     api.once('GET', noConnection)
     await approve.trigger('click')
@@ -222,5 +285,10 @@ describe('ApprovalPanel', () => {
     await flushPromises()
     expect(panel.text()).toContain('onaylanıp onaylanmadığı bilinmiyor')
     expect(approve.element.disabled).toBe(true)
+
+    await draft.load()
+    await flushPromises()
+    expect(panel.text()).not.toContain('bilinmiyor')
+    expect(panel.get('h2').text()).toBe('Onaya hazır')
   })
 })

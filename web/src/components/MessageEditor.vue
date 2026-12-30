@@ -25,6 +25,9 @@ function toggle(event: Event) {
   draft.save({ channels: order.filter((c) => (c === props.channel ? wanted : draft.form.channels.includes(c))) })
 }
 
+/** The numbers are about the people, so they depend on the conditions too. */
+const audience = computed(() => draft.stateOf('rule'))
+
 const fields = computed(() =>
   props.channel === 'sms'
     ? [describe('sms_body', 'SMS metni', props.limits?.sms)]
@@ -35,32 +38,31 @@ function describe(field: TextField, label: string, limit: number | undefined) {
   const review = draft.review.value
   const problems = (review?.problems ?? []).filter((p) => p.field === field)
   const messages = [draft.refused.value[field], ...problems.map((p) => p.message)].filter((m) => m !== undefined)
-  // The server has filled in the names. This only counts what it has written.
-  const examples = (review?.samples ?? []).map((sample) => [...sample[field]].length)
   return {
     field,
     label,
     messages: props.streamed ? [] : messages,
-    size: size(field, problems.find((p) => p.length !== undefined)?.length, Math.max(0, ...examples), limit),
+    size: size(field, limit),
     describedBy: [`${field}-size`, ...(messages.length > 0 ? [`${field}-problems`] : [])].join(' '),
   }
 }
 
-function size(field: TextField, longest: number | undefined, example: number, limit: number | undefined): string {
-  const sentence = (words: string) => (limit ? `${words}, sınır ${formatNumber(limit)}.` : `${words}.`)
+/** How long the text gets for the person who makes it longest, if that is known. */
+function size(field: TextField, limit: number | undefined): string {
   if (props.streamed) return 'Uzunluk, metin tamamlanınca denetlenir.'
-  if (draft.stateOf(field) === 'saving') return 'Sayılar güncelleniyor.'
-  if (draft.stateOf(field) === 'unsaved') return 'Bu metin kaydedilmedi.'
-  if (longest) return sentence(`En uzun haliyle ${formatNumber(longest)} karakter`)
-  if (example) return sentence(`En uzun örnekte ${formatNumber(example)} karakter`)
+  if (draft.stateOf(field) === 'unsaved') return draft.unsure.value ? 'Bu metnin kaydedildiği doğrulanamadı.' : 'Bu metin kaydedilmedi.'
+  if (audience.value === 'unsaved') return 'Hedef kitle kaydedilince uzunluk yeniden hesaplanır.'
+  if (draft.stateOf(field) === 'saving' || audience.value === 'saving') return 'Sayılar güncelleniyor.'
+  const longest = draft.review.value?.lengths[field]
+  if (longest) return `En uzun haliyle ${formatNumber(longest)} karakter${limit ? `, sınır ${formatNumber(limit)}` : ''}.`
   return limit ? `Sınır ${formatNumber(limit)} karakter.` : ''
 }
 
 const parts = computed(() => {
   const count = draft.review.value?.sms_parts ?? 0
-  if (props.channel !== 'sms' || props.streamed || draft.stateOf('sms_body') !== 'saved' || count === 0) return ''
+  if (props.channel !== 'sms' || props.streamed || draft.stateOf('sms_body') !== 'saved' || audience.value !== 'saved' || count === 0) return ''
   if (count === 1) return 'Kişi başına 1 SMS olarak gider.'
-  return `Kişi başına en fazla ${count} SMS olarak gider; ş, ğ, ı gibi harfler bir SMS'e sığan karakteri azaltır.`
+  return `Kişi başına en fazla ${count} SMS olarak gider; ş, ğ, ı gibi harfler bir SMS'e sığan karakter sayısını azaltır.`
 })
 
 function type(field: TextField, event: Event) {
@@ -87,7 +89,7 @@ const valueOf = (field: TextField) => (props.streamed ?? draft.form)[field]
       <template v-if="channel === 'sms' ? draft.form.sms_body : draft.form.email_body">Yazdığınız metin duruyor.</template>
     </p>
     <template v-else>
-      <p v-if="streamed" class="note">Taslak: metin geliyor ve henüz denetleniyor. Bitene kadar değiştirilemez.</p>
+      <p v-if="streamed" class="note">Taslak: metin geliyor ve henüz denetlenmedi. Bitene kadar değiştirilemez.</p>
       <div v-for="{ field, label, messages, size: words, describedBy } in fields" :key="field">
         <label class="label" :for="field">{{ label }}</label>
         <input

@@ -3,7 +3,7 @@
 
 export type Channel = 'sms' | 'email'
 export type TextField = 'sms_body' | 'email_subject' | 'email_body'
-export type DraftText = Record<TextField, string>
+export type DraftText<T = string> = Record<TextField, T>
 
 /** Text is what was typed and isn't a whole number. The server refuses it. */
 export type Whole = number | string
@@ -67,6 +67,8 @@ export interface Review {
   confirmations: Confirmation[]
   samples: Sample[]
   sms_parts: number
+  /** How long the longest text gets. Missing for a channel that is off or reaches nobody. */
+  lengths: Partial<DraftText<number>>
 }
 
 export interface CampaignAnswer {

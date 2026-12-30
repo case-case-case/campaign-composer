@@ -3,8 +3,11 @@ import { nextTick, onMounted, ref, shallowRef } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { ApiError, createCampaign, listCampaigns, messageOf, type ListedCampaign } from '../api'
 import BriefForm from '../components/BriefForm.vue'
+import QuestionDialog from '../components/QuestionDialog.vue'
 import StateMessage from '../components/StateMessage.vue'
+import { useLeaving } from '../composables/useLeaving'
 import { useMeta } from '../composables/useMeta'
+import { useQuestion } from '../composables/useQuestion'
 import { formatTime } from '../format'
 import { goTo } from '../goTo'
 import { markCreated } from '../justCreated'
@@ -14,6 +17,7 @@ const { meta, loadMeta } = useMeta()
 const campaigns = shallowRef<ListedCampaign[] | null>(null)
 const loadError = ref('')
 const writing = ref(false)
+const brief = ref('')
 const creating = ref(false)
 const problem = ref('')
 
@@ -35,12 +39,25 @@ async function write() {
   goTo('brief')
 }
 
-async function create(brief: string) {
+const asked = useQuestion()
+const isWritten = () => writing.value && brief.value.trim() !== ''
+useLeaving(asked, () => (isWritten() ? 'Yazdığınız istek kaydedilmedi. Sayfadan çıkarsanız kaybolur.' : ''))
+
+async function giveUp() {
+  const question = { title: 'İstek silinsin mi?', words: 'Yazdığınız istek kaydedilmedi ve silinir.', confirm: 'Sil', cancel: 'Yazmaya devam et' }
+  if (isWritten() && !(await asked.ask(question))) return
+  brief.value = ''
+  problem.value = ''
+  writing.value = false
+}
+
+async function create() {
   if (creating.value) return
   creating.value = true
   problem.value = ''
   try {
-    const { campaign } = await createCampaign(brief)
+    const { campaign } = await createCampaign(brief.value)
+    brief.value = '' // it is saved now
     markCreated(campaign.id)
     await router.push(`/campaigns/${campaign.id}`)
   } catch (error) {
@@ -73,13 +90,14 @@ const pageOf = (c: ListedCampaign) => `/campaigns/${c.id}${c.status === 'approve
           <p v-if="campaigns.length === 0">Henüz kampanya yok. İlkini oluşturmak için isteğinizi yazın.</p>
           <BriefForm
             v-if="writing"
+            v-model="brief"
             action="Hedef kitleyi ve mesajları oluştur"
             :busy="creating"
             :problem="problem"
             :limit="meta?.limits.brief"
             @submit="create"
           >
-            <button v-if="campaigns.length > 0 && !creating" type="button" class="link" @click="writing = false">
+            <button v-if="campaigns.length > 0 && !creating" type="button" class="link" @click="giveUp">
               Vazgeç
             </button>
           </BriefForm>
@@ -111,6 +129,7 @@ const pageOf = (c: ListedCampaign) => `/campaigns/${c.id}${c.status === 'approve
       </ul>
       <div class="row row--last" aria-hidden="true"><div class="row__result" /></div>
     </template>
+    <QuestionDialog :asked="asked" />
   </main>
 </template>
 

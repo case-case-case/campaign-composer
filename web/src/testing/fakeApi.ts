@@ -78,6 +78,11 @@ export function fakeApi(start: CampaignAnswer) {
     review: (_: CampaignAnswer): Partial<Review> => ({}),
     once: (route: string, reply: Reply) => void next.set(route, [...(next.get(route) ?? []), reply]),
     sent: (route: string) => calls.filter((c) => nameOf(c) === route),
+    /** Does what was asked, but the answer gets lost on the way. */
+    answerLost: (call: Call): Promise<Response> => {
+      normal(call)
+      return noConnection()
+    },
   }
 
   const conflict = () => apiError(409, 'conflict', 'Kampanya bu arada değişti ya da onaylandı.')

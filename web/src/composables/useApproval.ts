@@ -1,6 +1,6 @@
 import { computed, nextTick, ref, shallowRef, watch, type Ref } from 'vue'
-import { ApiError, approveCampaign, messageOf, type Problem } from '../api'
-import type { Draft } from './useDraft'
+import { ApiError, messageOf, type Problem } from '../api'
+import type { Draft, Result } from './useDraft'
 
 /** Why the campaign can't be approved now. `target` is the ID of what to correct. */
 interface Reason {
@@ -29,7 +29,7 @@ const names: Record<string, string> = {
  * Asks for the approval. What blocks it and what has to be confirmed comes from
  * the review; this only adds that something isn't saved or isn't finished yet.
  */
-export function useApproval(draft: Draft, running: Ref<boolean>, briefChanged: Ref<boolean>) {
+export function useApproval(draft: Draft, running: Ref<boolean>) {
   const ticked = ref<string[]>([])
   const asking = ref(false)
   const busy = ref(false)
@@ -43,6 +43,11 @@ export function useApproval(draft: Draft, running: Ref<boolean>, briefChanged: R
     refusal.value = null
   })
 
+  // Once the campaign is loaded again, the page shows whether it is approved.
+  watch(draft.loadError, (now) => {
+    if (!now) refusal.value = null
+  })
+
   const confirmations = computed(() => draft.review.value?.confirmations ?? [])
   const missing = computed(() => confirmations.value.filter((c) => !ticked.value.includes(c.key)))
 
@@ -50,13 +55,15 @@ export function useApproval(draft: Draft, running: Ref<boolean>, briefChanged: R
     if (running.value) return [{ message: 'Mesajlar oluşturulurken onaylanamaz' }]
     if (draft.loadError.value) return [{ message: 'Kampanyanın son hali yüklenemedi.', target: 'load-error' }]
     const list: Reason[] = []
-    if (draft.saveState.value === 'failed') list.push({ message: 'Son değişiklikler kaydedilmedi.' })
+    if (draft.saveState.value === 'failed') {
+      list.push({ message: draft.unsure.value ? 'Son değişikliklerin kaydedildiği doğrulanamadı.' : 'Son değişiklikler kaydedilmedi.' })
+    }
     if (draft.saveState.value === 'refused') {
       for (const [part, message] of Object.entries(draft.refused.value)) {
         list.push(reason({ field: part === 'rule' ? 'audience' : part, message }))
       }
     }
-    if (briefChanged.value) {
+    if (draft.briefChanged.value) {
       list.push({ message: 'Kampanya isteğindeki değişiklik uygulanmadı. Uygulayın ya da geri alın.', target: 'brief' })
     }
     return [...list, ...visible(draft.review.value?.problems ?? []).map(reason)]
@@ -76,10 +83,10 @@ export function useApproval(draft: Draft, running: Ref<boolean>, briefChanged: R
     if (pressed || !ready.value) return
     pressed = true
     refusal.value = null
-    const saved = await draft.flush()
+    const outcome = await draft.flush()
     await nextTick() // the watcher above has to see a new revision first
     pressed = false
-    asking.value = saved && ready.value
+    asking.value = outcome === 'saved' && ready.value
   }
 
   function cancel() {
@@ -89,36 +96,28 @@ export function useApproval(draft: Draft, running: Ref<boolean>, briefChanged: R
   async function confirm() {
     if (pressed || !asking.value) return
     pressed = busy.value = true
-    const { revision } = draft.campaign.value!
     try {
-      draft.accept(await approveCampaign(draft.id, revision, ticked.value))
+      const result = await draft.approve(ticked.value)
+      await nextTick()
+      const message = afterwards[result]
+      refusal.value = message ? { message, reasons: [] } : null
     } catch (error) {
-      refusal.value = await afterFailure(error)
+      await draft.load() // for a review that is as new as the refusal
+      await nextTick()
+      refusal.value = { message: messageOf(error), reasons: error instanceof ApiError ? error.problems.map(reason) : [] }
     } finally {
       asking.value = false
       pressed = busy.value = false
     }
   }
 
-  async function afterFailure(error: unknown): Promise<{ message: string; reasons: Reason[] } | null> {
-    if (error instanceof ApiError && error.status === 409) {
-      await draft.takeOver()
-      return null // the page shows the conflict
-    }
-    const loaded = await draft.load()
-    await nextTick()
-    if (error instanceof ApiError && error.status < 500) {
-      return { message: error.message, reasons: error.problems.map(reason) }
-    }
-    // Without an answer the campaign can be approved all the same.
-    if (!loaded) {
-      return { message: 'Yanıt alınamadı. Kampanyanın onaylanıp onaylanmadığı bilinmiyor; son halini yükleyin.', reasons: [] }
-    }
-    if (draft.campaign.value!.status === 'approved') return null
-    return { message: `${messageOf(error)} Kampanya onaylanmadı, tekrar deneyin.`, reasons: [] }
-  }
-
   return { ticked, confirmations, missing, reasons, ready, busy, asking, refusal, ask, cancel, confirm }
+}
+
+/** What is known when no answer came. The page shows an approval and a conflict itself. */
+const afterwards: Partial<Record<Result, string>> = {
+  lost: 'Yanıt alınamadı. Kampanya onaylanmadı, tekrar deneyin.',
+  unknown: 'Yanıt alınamadı. Kampanyanın onaylanıp onaylanmadığı bilinmiyor; son halini yükleyin.',
 }
 
 function reason({ field, code, message }: { field: string; code?: string; message: string }): Reason {

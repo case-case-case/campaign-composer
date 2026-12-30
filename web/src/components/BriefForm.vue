@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import { formatNumber, normal } from '../format'
+import { computed } from 'vue'
+import { formatNumber } from '../format'
+import { same } from '../same'
 
 /** `saved` is the brief that the campaign has now, and empty for a new one. */
 const props = defineProps<{
@@ -11,19 +12,14 @@ const props = defineProps<{
   limit?: number | undefined
   second?: boolean
 }>()
-const emit = defineEmits<{ submit: [brief: string, changed: boolean]; changed: [changed: boolean] }>()
+const emit = defineEmits<{ submit: [] }>()
+const text = defineModel<string>({ required: true })
 
-const text = ref(props.saved ?? '')
 const isNew = computed(() => !props.saved)
-// The server trims a brief, so this is the same one to it.
-const changed = computed(() => normal(text.value) !== normal(props.saved ?? ''))
-watch(changed, (value) => emit('changed', value))
-watch(() => props.saved, (now, before) => {
-  if (normal(text.value) === normal(before ?? '')) text.value = now ?? ''
-})
+const changed = computed(() => !same(text.value, props.saved ?? ''))
 
 function submit() {
-  if (!props.busy) emit('submit', text.value, changed.value)
+  if (!props.busy) emit('submit')
 }
 </script>
 

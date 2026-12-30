@@ -33,6 +33,7 @@ export function finished(campaign: Partial<Campaign> = {}, review: Partial<Revie
         { first_name: 'Can', city: 'İstanbul', sms_body: '', email_subject: 'Sepetin seni bekliyor', email_body: 'Merhaba Can,' },
       ],
       sms_parts: 1,
+      lengths: { sms_body: 41, email_subject: 21, email_body: 40 },
       ...review,
     },
   }
@@ -46,6 +47,7 @@ export function withoutText(): CampaignAnswer {
       problems: [{ field: 'sms_body', code: 'empty', message: 'SMS metni boş.' }],
       samples: [{ first_name: 'Merve', city: 'İstanbul', sms_body: '', email_subject: '', email_body: '' }],
       sms_parts: 0,
+      lengths: { sms_body: 0, email_subject: 0, email_body: 0 },
     },
   )
 }
@@ -59,6 +61,7 @@ export function onlyBrief(): CampaignAnswer {
       description: [],
       samples: [],
       sms_parts: 0,
+      lengths: {},
       problems: [{ field: 'audience', code: 'no_audience', message: 'Hedef kitle henüz belli değil.' }],
     },
   )

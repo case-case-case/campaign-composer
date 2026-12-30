@@ -1,16 +1,16 @@
 import { mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { useDraft } from '../composables/useDraft'
 import { button, hasButton } from '../testing/app'
-import { finished, id } from '../testing/data'
-import { apiError, fakeApi } from '../testing/fakeApi'
+import { finished } from '../testing/data'
+import { draftOfTest } from '../testing/draft'
+import { apiError, fakeApi, noConnection } from '../testing/fakeApi'
 import AudiencePanel from './AudiencePanel.vue'
 
 beforeEach(() => void vi.useFakeTimers())
 
 async function open(start = finished()) {
   const api = fakeApi(start)
-  const draft = useDraft(id)
+  const { draft } = draftOfTest()
   await draft.load()
   const panel = mount(AudiencePanel, { props: { draft, cities: api.meta.cities, locked: false }, attachTo: document.body })
   return { api, draft, panel }
@@ -57,6 +57,28 @@ describe('AudiencePanel', () => {
     expect(days.element.value).toBe('1.000')
     expect(panel.text()).toContain('Koşullar geçersiz.')
     expect(document.getElementById(days.attributes('aria-describedby')!)?.textContent).toContain('Koşullar geçersiz.')
+  })
+
+  it('sends nothing when a value comes from the server', async () => {
+    const { api, draft, panel } = await open()
+    await panel.findAll('button').filter((b) => b.text().startsWith('Değiştir'))[1]!.trigger('click')
+    api.state.campaign.revision = 9
+    api.state.campaign.rule = { conditions: [api.state.campaign.rule!.conditions[0]!, { kind: 'abandoned_cart', within_days: 90 }] }
+    await draft.load()
+    await save()
+    expect(panel.get<HTMLInputElement>('input[inputmode=numeric]').element.value).toBe('90')
+    expect(api.sent('PATCH')).toHaveLength(0)
+  })
+
+  it('shows no old numbers while the audience is being saved, or could not be', async () => {
+    const { api, panel } = await open()
+    api.once('PATCH', noConnection)
+    await button(panel, 'Kaldır').trigger('click')
+    expect(panel.text()).toContain('Kişi sayısı güncelleniyor')
+    expect(panel.text()).not.toContain('351')
+    await save()
+    expect(panel.text()).toContain('Koşullar kaydedilince kişiler yeniden sayılır')
+    expect(panel.text()).not.toContain('351')
   })
 
   it('removes a condition and can take that back', async () => {

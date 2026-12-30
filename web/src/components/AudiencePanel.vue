@@ -5,6 +5,7 @@ import type { Draft } from '../composables/useDraft'
 import type { Segment, Step } from '../composables/useGenerate'
 import { formatNumber } from '../format'
 import { goTo } from '../goTo'
+import { canonical } from '../same'
 import ConditionEditor from './ConditionEditor.vue'
 
 /** `live` is the audience that is being generated, which can't be changed yet. */
@@ -27,10 +28,11 @@ const problem = computed(() => {
 const rule = computed(() => draft.form.rule)
 const state = computed(() => draft.stateOf('rule'))
 const settled = computed(() => state.value === 'saved')
-const instead = computed(() => (state.value === 'saving' ? 'Koşul güncelleniyor' : 'Koşul kaydedilmedi'))
+const instead = computed(() => {
+  if (state.value === 'saving') return 'Koşul güncelleniyor'
+  return draft.unsure.value ? 'Koşulun kaydedildiği doğrulanamadı' : 'Koşul kaydedilmedi'
+})
 const unsupported = computed(() => (props.live ? props.live.segment?.unsupported : draft.campaign.value?.unsupported) ?? [])
-
-const keyOf = (c: Condition) => JSON.stringify(Object.entries(c).sort(([a], [b]) => (a < b ? -1 : 1)))
 
 /**
  * The sentence that the server has written for a condition. For one that it
@@ -40,7 +42,7 @@ function describe(condition: Condition, index: number): string | undefined {
   const sentences = draft.review.value?.description ?? []
   if (settled.value) return sentences[index]
   const known = draft.campaign.value?.rule?.conditions ?? []
-  return sentences[known.findIndex((c) => keyOf(c) === keyOf(condition))]
+  return sentences[known.findIndex((c) => canonical(c) === canonical(condition))]
 }
 
 const lines = computed(() =>

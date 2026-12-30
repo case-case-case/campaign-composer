@@ -1,13 +1,13 @@
 import { flushPromises } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
-import { finished, id, onlyBrief, withoutText } from '../testing/data'
+import { finished, onlyBrief, withoutText } from '../testing/data'
+import { draftOfTest } from '../testing/draft'
 import { apiError, fakeApi, noAnswer, noConnection, openStream } from '../testing/fakeApi'
-import { useDraft } from './useDraft'
 import { useGenerate } from './useGenerate'
 
 async function open(start = onlyBrief()) {
   const api = fakeApi(start)
-  const draft = useDraft(id)
+  const { draft } = draftOfTest()
   await draft.load()
   const stream = openStream()
   api.once('GENERATE', stream.reply)
@@ -81,17 +81,17 @@ describe('useGenerate', () => {
     stream.send('content_delta', { field: 'sms_body', text: 'yarım' })
     stream.end()
     expect(await done).toBe(false)
-    expect(generator.error.value).toContain('Bağlantı kesildi')
+    expect(generator.error.value).toBe('Bağlantı kesildi. Yeni metin kaydedilmedi, tekrar deneyin.')
     expect(generator.text.value.sms_body).toBe('')
     expect(api.sent('GET')).toHaveLength(2)
   })
 
   it.each([
-    ['nobody answers', noConnection, 'ulaşılamıyor'],
+    ['nobody answers', noConnection, 'Sunucudan yanıt alınamadı. Yeni metin kaydedilmedi'],
     ['the server refuses', () => apiError(500, 'internal', 'Beklenmeyen bir sorun oluştu.'), 'Beklenmeyen bir sorun'],
   ])('ends with a message when %s', async (_, reply, message) => {
     const api = fakeApi(onlyBrief())
-    const draft = useDraft(id)
+    const { draft } = draftOfTest()
     await draft.load()
     api.once('GENERATE', reply)
     const generator = useGenerate(draft)
@@ -113,7 +113,7 @@ describe('useGenerate', () => {
     const hanging = generator.start('all')
     await vi.advanceTimersByTimeAsync(30_000)
     expect(await hanging).toBe(false)
-    expect(generator.error.value).toContain('ulaşılamıyor')
+    expect(generator.error.value).toContain('Sunucudan yanıt alınamadı')
   })
 
   it('saves what is waiting first, and starts from that revision', async () => {
@@ -128,6 +128,73 @@ describe('useGenerate', () => {
     stream.end()
   })
 
+  it('says that only the text is missing if it breaks after the audience', async () => {
+    const { api, draft, stream, generator } = await open()
+    const done = generator.start('all')
+    await flushPromises()
+    Object.assign(api.state, withoutText()) // the audience is saved, as revision 2
+    stream.send('segment', { revision: 2, description: ['Şehir: İstanbul'], unsupported: [], channels: ['sms', 'email'] })
+    stream.end()
+    await done
+    expect(generator.error.value).toBe('Bağlantı kesildi. Yeni metin kaydedilmedi, tekrar deneyin.')
+    expect(draft.form.rule).not.toBeNull()
+  })
+
+  it('does not say that the text is not saved when it is, or when it cannot know', async () => {
+    const { api, stream, generator } = await open(withoutText())
+    const done = generator.start('messages')
+    await flushPromises()
+    Object.assign(api.state, finished()) // revision 3, and the answer is lost
+    stream.end()
+    expect(await done).toBe(false)
+    expect(generator.error.value).toBe('Bağlantı kesildi. Aşağıda kampanyanın son hali var.')
+
+    const next = openStream()
+    api.once('GENERATE', next.reply)
+    const again = generator.start('messages')
+    await flushPromises()
+    api.once('GET', noConnection)
+    next.end()
+    await again
+    expect(generator.error.value).toBe('Bağlantı kesildi. Yeni metnin kaydedilip kaydedilmediği bilinmiyor.')
+  })
+
+  it('knows its own text from one that somebody else has written meanwhile', async () => {
+    const { api, draft, stream, generator } = await open(withoutText())
+    const done = generator.start('messages')
+    await flushPromises()
+    Object.assign(api.state, finished({ revision: 4 })) // ours was 3
+    stream.send('content_final', { revision: 3 })
+    stream.end()
+    await done
+    expect(draft.edited.text).toBe(true)
+
+    const next = openStream()
+    api.once('GENERATE', next.reply)
+    const again = generator.start('all')
+    await flushPromises()
+    Object.assign(api.state.campaign, { revision: 6 })
+    next.send('segment', { revision: 5, description: [], unsupported: [], channels: ['sms'] })
+    next.send('content_final', { revision: 6 })
+    next.end()
+    await again
+    expect({ ...draft.edited }).toEqual({ audience: false, text: false })
+    expect(draft.conflict.value).toBeNull()
+  })
+
+  it('replaces a refused condition with a new audience, but writes no messages for it', async () => {
+    const { api, draft, stream, generator } = await open(finished())
+    api.once('PATCH', () => apiError(400, 'bad_input', 'Sorun var.', { problems: [{ field: 'audience', code: 'invalid_rule', message: 'Geçersiz.' }] }))
+    draft.save({ rule: { conditions: [{ kind: 'abandoned_cart', within_days: 0 }] } })
+    expect(await generator.start('messages')).toBe(false)
+    expect(api.sent('GENERATE')).toHaveLength(0)
+    expect(generator.error.value).toContain('başlatılmadı')
+    void generator.start('all')
+    await flushPromises()
+    expect(api.sent('GENERATE')).toHaveLength(1)
+    stream.end()
+  })
+
   it('does not start if that save fails', async () => {
     const { api, draft, generator } = await open(finished())
     api.once('PATCH', noConnection)
@@ -135,6 +202,7 @@ describe('useGenerate', () => {
     expect(await generator.start('all')).toBe(false)
     expect(api.sent('GENERATE')).toHaveLength(0)
     expect(draft.form.sms_body).toBe('yeni')
+    expect(generator.error.value).toContain('başlatılmadı')
   })
 
   it('runs only once at a time', async () => {

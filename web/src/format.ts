@@ -8,6 +8,3 @@ export function formatTime(time: string): string {
   const date = new Date(time)
   return (date.getFullYear() === new Date().getFullYear() ? thisYear : otherYear).format(date)
 }
-
-/** Text as the server stores it. It trims, composes letters and unifies line breaks. */
-export const normal = (text: string) => text.replaceAll(/\r\n?/g, '\n').normalize('NFC').trim()
