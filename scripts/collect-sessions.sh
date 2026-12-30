@@ -1,6 +1,7 @@
 #!/bin/sh
 # Copies AI session logs (.jsonl) with keys and personal details masked, then
 # reads the copy again with a separate check. Run it without arguments for usage.
+# Exit status: 0 clean, 1 nothing written, 3 written but with suspicions to read.
 # What counts as personal is read from this machine: the script itself is public.
 if ! command -v python3 >/dev/null 2>&1 ||
 	! python3 -c 'import sys; sys.exit(sys.version_info < (3, 8))' 2>/dev/null; then
@@ -81,7 +82,8 @@ UNACCENT = str.maketrans({c: base for base, others in ACCENTED.items() for c in 
 
 
 def low(text):
-    return text.translate(UNACCENT).lower()
+    # lower case first: the table of accents holds only small letters
+    return text.replace("İ", "i").lower().translate(UNACCENT).replace("\u0307", "")
 
 
 def any_accent(part):
@@ -106,6 +108,14 @@ class Term:
         self.regex = re.compile(body, 0 if exact else re.IGNORECASE)
 
 
+def word_parts(word):
+    """"ShopHub", "shop-hub" and "Shop Hub" are one word in two parts."""
+    spaced = "".join(" " + c if i and c.isupper() and (word[i - 1].islower() or word[i - 1].isdigit()
+                     or word[i - 1].isupper() and word[i + 1:i + 2].islower()) else c
+                     for i, c in enumerate(word))
+    return " ".join(p for p in re.split(SEP + "+", spaced) if p)
+
+
 def forms(value):
     return {unicodedata.normalize("NFC", value), unicodedata.normalize("NFD", value), plain(value)}
 
@@ -126,11 +136,16 @@ def terms(who, words):
         out += [Term("user", f, split=False) for f in forms(user)]
     for name in who["names"]:
         parts = name.split()
-        for f in forms(name) | (forms(parts[0] + " " + parts[-1]) if len(parts) > 2 else set()):
-            out.append(Term("user", f))
+        whole = [name]
+        if len(parts) > 1:
+            whole += [a + " " + b for a, b in zip(parts, parts[1:])]
+            whole += [parts[0] + " " + parts[-1], parts[0][0] + " " + parts[-1]]
+        for value in whole:
+            out += [Term("user", f) for f in forms(value)]
         for part in parts if len(parts) > 1 else []:
             if len(part.strip(".")) >= 3:
-                out += [Term("user", f, word=True) for f in forms(part)]
+                # from five letters on, also inside a longer word
+                out += [Term("user", f, word=len(part) < 5) for f in forms(part)]
     for email in who["emails"]:
         out.append(Term("email", email, split=False, word=False))
         local = email.split("@")[0]
@@ -140,9 +155,27 @@ def terms(who, words):
         for value in values:
             if len(value) >= 5:
                 out += [Term(label, f, split=False, word=False, exact=True) for f in base64_forms(value)]
-    for value in who["hosts"] + words:
+    for value in who["hosts"] + [word_parts(w) for w in words]:
         out += [Term("masked", f, word=len(value) < 3) for f in forms(value)]
     return out
+
+
+# Whatever stands where a user name belongs, ours or not, cut off or whole.
+AFTER_HOME = [re.compile(p) for p in (
+    r"[/\\]+Users[/\\]+(?!(?:Shared|runner)(?![\w\-]))(\w(?:[\w.\-]*\w)?)",
+    r"(?<![\w.\-\]/\\])[/\\]+home[/\\]+(?!(?:Shared|runner)(?![\w\-]))(\w(?:[\w.\-]*\w)?)",
+    r"(?<![^\W_])-(?:Users|home)-(?!(?:Shared|runner)(?![^\W_]))([^\W_](?:[\w.]*[^\W_])?)",
+)]
+
+
+def cut_off(users):
+    """A beginning of the user name, six letters or more, that ends at a non-letter."""
+    for user in users:
+        if len(user) > 6:
+            rest = ""
+            for c in reversed(user[6:]):
+                rest = "(?:%s%s)?" % (any_accent(c), rest)
+            yield low(user[:6]), re.compile(any_accent(user[:6]) + rest + r"(?![^\W\d_])", re.IGNORECASE)
 
 
 def home_patterns(homes):
@@ -171,8 +204,8 @@ SECRETS = [(n, re.compile(p)) for n, p in (
     ("hf_", r"(?<![A-Za-z0-9])hf_[A-Za-z0-9]{20,}"),
     ("npm_", r"(?<![A-Za-z0-9])npm_[A-Za-z0-9]{36}"),
     ("eyJ", r"(?<![A-Za-z0-9_\-])eyJ[A-Za-z0-9_\-]{5,}\.[A-Za-z0-9_\-]{5,}\.[A-Za-z0-9_\-]*"),
-    ("", r"(?i)(?<![A-Za-z])bearer[ \t]+([A-Za-z0-9._~+/=\-]{8,})"),
-    ("", r"(?i)aws_?secret_?access_?key[\x00\"' \t]*[=:][\x00\"' \t]*([A-Za-z0-9/+=]{30,})"),
+    ("", r"""(?i)(?<![A-Za-z])bearer(?:[ \t]*[:=][ \t]*|[ \t]+)["'`]?([A-Za-z0-9._~+/=\-]{8,})"""),
+    ("", r"(?i)(?:secret_?access_?key|session_?token)[\x00\"' \t]*[=:][\x00\"' \t]*([A-Za-z0-9/+=]{30,})"),
     ("PRIVATE KEY", r"-----BEGIN[A-Z0-9 ]*PRIVATE KEY[^\x00]*?(?:-----END[A-Z0-9 ]*-----|(?=\x00)|\Z)"),
 )]
 KEY_END = re.compile(r"-----END[A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?(?:-----)?")
@@ -185,6 +218,75 @@ PHONES = [re.compile(p) for p in (
     r"(?<![\w.+\-])5\d{2} \d{3} \d{2} \d{2}(?![\w\-])",
     r"(?<![\w.+\-])905\d{9}(?![\w\-])",
 )]
+
+
+# A line of a key block, perhaps with the number or file name a tool puts before it.
+KEY_LINE = re.compile(r"[ \t]*(?:[\w./\-]{0,200}(?::\d*[:\-]?|\t|\||→)[ \t]*|\d+[ \t]+)?([+\- >]?[A-Za-z0-9+/=]{16,})[ \t\r]*")
+SHORT_KEY_LINE = re.compile(r"[ \t]*(?:\d+[ \t:|→]+)?([A-Za-z0-9+/=]+)[ \t\r]*")
+
+
+def key_body(view, start):
+    """Where the lines of a key block begin, seen from its END marker."""
+    while start and (view[start - 1] in "+/=" or view[start - 1].isalnum()):
+        start -= 1
+
+    def begins(end):  # a line starts after a line break, or where its string does
+        return max(view.rfind("\n", 0, end), view.rfind("\0", 0, end)) + 1
+
+    line, last = begins(start), True
+    while line and view[line - 1] == "\n":
+        before = begins(line - 1)
+        text = view[before:line - 1]
+        m = KEY_LINE.fullmatch(text) or (last and SHORT_KEY_LINE.fullmatch(text))
+        if not m:
+            break
+        start, line, last = before + m.start(1), before, False
+    return start
+
+
+TOKEN = re.compile(r'"[^"\\]*(?:\\.[^"\\]*)*"|[\[\]{}:]')
+BEGINS = re.compile(r"-----BEGIN[A-Z0-9 ]*PRIVATE KEY")
+ENDS = re.compile(r"-----END[A-Z0-9 ]*PRIVATE KEY")
+
+
+def listed_keys(line):
+    """Spans of the strings of a list that hold the lines of one key block."""
+    def spans(strings):
+        texts = []
+        for a, b in strings:
+            try:
+                texts.append(json.loads(line[a:b]))
+            except ValueError:
+                texts.append("")
+        inside_block = False
+        for i, text in enumerate(texts):
+            begins, ends = list(BEGINS.finditer(text)), list(ENDS.finditer(text))
+            if inside_block:
+                yield strings[i]
+                inside_block = not ends
+            elif begins and (not ends or ends[-1].start() < begins[-1].start()):
+                inside_block = True
+            elif ends and not begins:
+                j = i - 1
+                while j >= 0 and (KEY_LINE.fullmatch(texts[j]) or j == i - 1 and SHORT_KEY_LINE.fullmatch(texts[j])):
+                    yield strings[j]
+                    j -= 1
+
+    stack, last = [], None
+    for m in TOKEN.finditer(line):
+        token = m.group()
+        if token[0] == '"':
+            last = (m.start(), m.end())
+            if stack and stack[-1] is not None:
+                stack[-1].append(last)
+        elif token in "[{":
+            stack.append([] if token == "[" else None)
+        elif token in "]}" and stack:
+            strings = stack.pop()
+            if strings:
+                for a, b in spans(strings):
+                    if b - a > 2:
+                        yield a + 1, b - 1, "key"
 
 
 def allowed_email(local, domain):
@@ -204,6 +306,12 @@ def find(view, rules):
             out += [(m.start(), m.end(), term.label) for m in term.regex.finditer(view)]
     for regex in rules["homes"]:
         out += [(m.start(), m.end(), "home") for m in regex.finditer(view)]
+    if rules["skip"] != "user":
+        for regex in AFTER_HOME:
+            out += [(m.start(1), m.end(1), "user") for m in regex.finditer(view)]
+        for needle, regex in rules["cut"]:
+            if needle in lowered:
+                out += [(m.start(), m.end(), "user") for m in regex.finditer(view)]
     passwords = []
     if rules["skip"] != "key":
         for needle, regex in SECRETS:
@@ -211,10 +319,7 @@ def find(view, rules):
                 group = 1 if regex.groups else 0
                 out += [(m.start(group), m.end(group), "key") for m in regex.finditer(view)]
         for m in KEY_END.finditer(view) if "PRIVATE KEY" in view else ():
-            start = m.start()
-            while start and (view[start - 1] in "+/=\r\n" or view[start - 1].isalnum()):
-                start -= 1
-            out.append((start, m.end(), "key"))
+            out.append((key_body(view, m.start()), m.end(), "key"))
         for m in URL.finditer(view) if "://" in view else ():
             scheme = re.search(r"[A-Za-z0-9+.\-]*$", view[max(0, m.start() - 30):m.start()]).group()
             if scheme.lower() in ("postgres", "postgresql") and (m.group(1), m.group(2)) in TEST_URLS:
@@ -240,15 +345,20 @@ def find(view, rules):
 # A line is searched as written and with each layer of escaping taken off.
 JSON_ESCAPE = re.compile(r'\\(?:u[0-9a-fA-F]{4}|.)|"')
 ESCAPE = re.compile(
-    r"""\x1b\[[0-?]*[ -/]*[@-~]|\\(?:u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2}|["'\\/bfnrt])"""
+    r"""\x1b\[[0-?]*[ -/]*[@-~]|\[\d{1,3}(?:;\d{1,3}){0,8}[mK]|\[K"""  # colour codes, with or without ESC
+    r"""|(?:\\3[0-7]{2}(?:\\2[0-7]{2})+)|\\x[c-fC-F][0-9a-fA-F](?:\\x[89abAB][0-9a-fA-F])+"""  # UTF-8 bytes
+    r"""|\\(?:u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2}|["'\\/bfnrt])"""
     r"|%[c-fC-F][0-9a-fA-F](?:%[89abAB][0-9a-fA-F])+|%[0-9a-fA-F]{2}"
     r"|&(?:#\d{1,6}|#x[0-9a-fA-F]{1,5}|amp|lt|gt|quot|apos);")
 SHORT = {"b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t"}
 
 
 def unescape(token):
-    if token[0] == "\x1b":
+    if token[0] in "\x1b[":
         return ""
+    if token[0] == "\\" and len(token) > 6 and token[1] != "u":
+        codes = re.findall(r"\\(?:x([0-9a-fA-F]{2})|([0-7]{3}))", token)
+        return bytes(int(h, 16) if h else int(o, 8) for h, o in codes).decode("utf-8", "replace")
     if token[0] == "%":
         return bytes.fromhex(token.replace("%", "")).decode("utf-8", "replace")
     if token[0] == "&":
@@ -290,6 +400,8 @@ def source(spots, starts, pos, end):
 def mask(text, rules, is_json):
     """Returns the masked text and the labels used."""
     view, chain, quotes, found = text, [], [], []
+    if is_json and rules["skip"] != "key" and "PRIVATE KEY" in text:
+        found += listed_keys(text)
     for depth in range(7):
         if depth or is_json:
             regex = JSON_ESCAPE if is_json and not depth else ESCAPE
@@ -342,7 +454,13 @@ def fold(text):
 
 def loosen(text):
     """One layer of colour codes and escaping taken off."""
-    text = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", text)
+    text = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]|\[\d[0-9;]*[mK]|\[K", "", text)
+
+    def octets(m):
+        codes = re.findall(r"\\(?:x([0-9a-fA-F]{2})|([0-7]{3}))", m.group())
+        return bytes(int(h, 16) if h else int(o, 8) & 255 for h, o in codes).decode("utf-8", "replace")
+
+    text = re.sub(r"(?:\\[23][0-7]{2}|\\x[89a-fA-F][0-9a-fA-F]){2,}", octets, text)
 
     def one(m):
         if m.group(1) or m.group(2):
@@ -357,6 +475,81 @@ def squash(text):
     return re.sub(r"[\s/\\_.+\-'’]+", "", text)
 
 
+def joined(parts):
+    return r"[\s/\\_.+\-'’]*".join(re.escape(p) for p in parts)
+
+
+def fold_text(text):
+    return text.casefold() if text.isascii() else fold(text)
+
+
+def name_like(text):
+    """Forty or more base64 characters that look like the body of a key."""
+    for m in re.finditer(r"(?m)^[ \t]*(?:\d+[ \t:|→]+)?[+\- >]?([A-Za-z0-9+/=]{40,})[ \t\r]*$", text):
+        if all(re.search(c, m.group(1)) for c in ("[A-Z]", "[a-z]", "[0-9]")):
+            return True
+    return False
+
+
+class Pairs(list):
+    """A JSON object as its (key, value) pairs, repeated keys included."""
+
+
+def strings(value):
+    """Every (key it stands under, string) of a parsed line, keys included."""
+    todo = [("", value)]
+    while todo:
+        key, value = todo.pop()
+        if isinstance(value, Pairs):
+            media = any(p in value for p in (("type", "base64"), ("type", "redacted_thinking")))
+            for k, v in value:
+                todo.append(("", k))
+                todo.append(("signature" if media and k == "data" else k, v))
+        elif isinstance(value, list):
+            todo += [(key, v) for v in value]
+        elif isinstance(value, str):
+            yield key, value
+
+
+SECRET_WORD = r"(?:secret|token|passw(?:or)?d|api[_\-]?key|authorization)"
+
+
+def random_looking(text):
+    """A long run of mixed letters and digits that is no hash, id or checksum."""
+    text = re.sub(r"(?:sha(?:1|256|384|512)-|h1:)[A-Za-z0-9+/=]+", " ", text)
+    text = re.sub(r"\b(?:msg|toolu|srvtoolu|req|chatcmpl|call|resp)_[A-Za-z0-9]+", " ", text)
+    text = re.sub(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", " ", text)
+    for run in re.findall(r"[A-Za-z0-9+/_=\-]{40,}", text):
+        kinds = re.sub(r"[^A-Za-z0-9]", "", run)
+        kinds = re.sub(r"[0-9]", "0", re.sub(r"[A-Z]", "A", re.sub(r"[a-z]", "a", kinds)))
+        changes = sum(a != b for a, b in zip(kinds, kinds[1:])) / max(1, len(kinds))
+        # paths and long identifiers seldom change between cases and digits
+        pieces = [run] if "/" not in run or changes >= 0.3 else run.split("/")
+        for piece in pieces:
+            if (len(piece) >= 40 and changes >= 0.2 and re.search("[A-Za-z]", piece) and re.search("[0-9]", piece)
+                    and not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", piece)):
+                return True
+    return False
+
+
+def doubts(key, text):
+    """What may be private but cannot be told for certain."""
+    if (re.search("(?i)" + SECRET_WORD, key) and len(text) >= 12 and not re.search(r"[\s\x00]", text)):
+        yield "value after a secret word"
+    for m in re.finditer(r"(?i)" + SECRET_WORD + r"""[\w\-]{0,30}["']?(?:[ \t]*(?::=|=>|==|[:=])[ \t]*|(?<=--password)[ \t]+|(?<=--token)[ \t]+)"""
+                         r"""(?:(?:bearer|token|apikey)[ \t]+)?["']?([^\s"',;\x00]{12,})""", text):
+        if not re.match(r"[$<{\[]|.*\(", m.group(1)):
+            yield "value after a secret word"
+    if re.search(r"(?<![A-Za-z])Basic[ \t]+(?=[A-Za-z0-9+/]+[A-Z0-9+/=])[A-Za-z0-9+/]{8,}", text):
+        yield "Basic authorization"
+    if re.search(r"""\bcurl\b[^\n]{0,500}?[ \t](?:-[A-Za-z]*u|--user)[ \t=]*["']?[^\s"'\x00\-][^\s"'\x00]*""", text):
+        yield "curl -u"
+    if key != "signature" and random_looking(text):
+        yield "long random-looking string"
+    if re.search(r"""/Users/(?!(?:Shared|runner)\b)[^\s/"'`\x00.,;:)\]|*\[\\^…]""", text):
+        yield "path under /Users/"
+
+
 class Check:
     PATTERNS = [(k, re.compile(p)) for k, p in (
         ("key", r"sk-ant-[A-Za-z0-9_\-]"), ("key", r"(?<![A-Za-z])sk-[A-Za-z0-9_\-]{12,}"),
@@ -364,42 +557,71 @@ class Check:
         ("GitLab token", r"(?<![A-Za-z0-9])gl(?:pat|ptt|dt|rt|soat|ft)-[A-Za-z0-9_\-]{16,}"),
         ("Slack token", r"xox[abeoprs]-[A-Za-z0-9\-]{10,}|xapp-[A-Za-z0-9\-]{10,}|hooks\.slack\.com/services/[A-Za-z0-9/]{20,}"),
         ("AWS key", r"(?<![A-Z0-9])A[KS]IA[0-9A-Z]{16}"),
-        ("AWS secret", r"(?i)aws_?secret_?access_?key[\"' \t]*[=:][\"' \t]*[A-Za-z0-9/+=]{30,}"),
+        ("AWS secret", r"(?i)(?:secret_?access_?key|session_?token)[\"' \t]*[=:][\"' \t]*[A-Za-z0-9/+=]{30,}"),
         ("Google key", r"AIza[0-9A-Za-z_\-]{30,}|ya29\.[0-9A-Za-z_\-]{20,}|GOCSPX-[0-9A-Za-z_\-]{20,}"),
         ("Hugging Face or npm token", r"(?<![A-Za-z0-9])(?:hf_[A-Za-z0-9]{20,}|npm_[A-Za-z0-9]{36})"),
         ("JWT", r"(?<![A-Za-z0-9_\-])eyJ[A-Za-z0-9_\-]{5,}\.[A-Za-z0-9_\-]{5,}\."),
-        ("Bearer token", r"(?i)(?<![A-Za-z])bearer[ \t]+[A-Za-z0-9._~+/=\-]{8,}"),
+        ("Bearer token", r"""(?i)(?<![A-Za-z])bearer(?:[ \t]*[:=][ \t]*|[ \t]+)["'`]?[A-Za-z0-9._~+/=\-]{8,}"""),
         ("private key", r"-----(?:BEGIN|END)[A-Z0-9 ]*PRIVATE KEY"),
         ("phone number", r"\+(?!90[ ()-]{0,2}000)\d(?:[ ().\-]{0,2}\d){8,}"),
         ("phone number", r"(?<![\w.+\-])(?:(?:0[ \-]?\(?|\()5\d{2}\)?[ \-]?\d{3}[ \-]?\d{2}[ \-]?\d{2}|905\d{9}|5\d{2} \d{3} \d{2} \d{2})(?![\w\-])"),
     )]
+    HOMES = [re.compile(p) for p in (
+        r"[/\\]Users[/\\]+(?!(?:Shared|runner)(?![\w\-]))\w",
+        r"(?<![\w.\-\]/\\])[/\\]+home[/\\]+(?!(?:Shared|runner)(?![\w\-]))\w",
+        r"(?<![^\W_])-(?:Users|home)-(?!(?:Shared|runner)(?![^\W_]))[^\W_]",
+    )]
 
     def __init__(self, who, words):
-        self.values = []  # (kind, folded value, whole words only)
+        self.values = []  # (kind, text that must be there, pattern)
+
+        def add(kind, value, parts=None, whole=False):
+            parts = [fold(p) for p in (parts or [value])]
+            body = joined(parts)
+            if whole:
+                body = r"(?<![^\W\d_])" + body + r"(?![^\W\d_])"
+            self.values.append((kind, parts[0], re.compile(body)))
+
         for user in who["users"]:
-            self.values.append(("user name", fold(user), len(user) < 3))
+            add("user name", user, whole=len(user) < 3)
         for name in who["names"]:
-            self.values.append(("full name", fold(name), False))
-            if len(name.split()) > 1:
-                self.values += [("part of the name", fold(p), True) for p in name.split() if len(p.strip(".")) >= 3]
-        self.values += [("email", fold(e), False) for e in who["emails"]]
-        self.values += [("host name", fold(h), len(h) < 3) for h in who["hosts"]]
-        self.values += [("extra word", fold(w), len(w) < 3) for w in words]
+            parts = name.split()
+            add("full name", name, parts)
+            if len(parts) > 1:
+                for pair in list(zip(parts, parts[1:])) + [(parts[0], parts[-1]), (parts[0][0], parts[-1])]:
+                    add("joined name", "", list(pair), whole=len("".join(pair)) < 5)
+                for part in parts:
+                    if len(part.strip(".")) >= 3:
+                        add("part of the name", part, whole=len(part) < 5)
+        for email in who["emails"]:
+            add("email", email)
+        for host in who["hosts"]:
+            add("host name", host, whole=len(host) < 3)
+        for word in words:
+            add("extra word", word, word_parts(word).split() or [word])
+        self.cut = [fold(u) for u in who["users"] if len(u) > 6]
         self.homes = [fold(h) for h in who["homes"]]
         self.coded = [c for v in who["emails"] + [u for u in who["users"] if len(u) >= 5]
                       for c in base64_forms(v)]
 
     def terms(self, text):
-        text = fold(text)
-        tight = squash(text)
-        for kind, value, whole in self.values:
-            if whole:
-                if value in text and re.search(r"(?<![^\W\d_])%s(?![^\W\d_])" % re.escape(value), text):
-                    yield kind
-            elif value in text or (len(squash(value)) >= 10 and squash(value) in tight):
+        text = fold_text(text)
+        for kind, first, regex in self.values:
+            if first in text and regex.search(text):
                 yield kind
+        for user in self.cut:
+            at = text.find(user[:6])
+            while at >= 0:
+                end = at + 6
+                while end - at < len(user) and end < len(text) and text[end] == user[end - at]:
+                    end += 1
+                if end == len(text) or not text[end].isalpha():
+                    yield "cut off user name"
+                at = text.find(user[:6], at + 1)
+        tight = None
         for home in self.homes:
             if len(squash(home)) >= 10:
+                tight = squash(text) if tight is None else tight
                 if squash(home) in tight:
                     yield "home folder"
             elif re.search(re.escape(home) + r"(?![a-z0-9])", text):
@@ -409,6 +631,9 @@ class Check:
         for kind, regex in self.PATTERNS:
             if regex.search(text):
                 yield kind
+        for regex in self.HOMES:
+            if regex.search(text):
+                yield "name of a home folder"
         if "://" in text:
             for m in re.finditer(r"""([A-Za-z0-9+.\-]{0,30})://([^\s/:"'\x00]{0,100}):(?!\d+(?:[/?#]|$))([^\s"'\x00]{1,2000})@""", text):
                 if not (m.group(1) in ("postgres", "postgresql") and (m.group(2), m.group(3)) in TEST_URLS):
@@ -421,39 +646,49 @@ class Check:
                 yield "email address"
             at = text.find("@", at + 1)
 
-    def look(self, text, patterns=True):
-        """Kinds of anything left in one string."""
+    def versions(self, text):
+        """The string as it is and with each layer of escaping taken off."""
         text = re.sub(r"\[(?:%s)\]" % "|".join(MASKS), "\0", text)
         for _ in range(7):
-            yield from self.terms(text)
-            if patterns:
-                yield from self.secrets(text)
-            for coded in self.coded:
-                if coded in text:
-                    yield "base64 of a name or email"
+            yield text
             new = loosen(text)
             if new == text:
                 return
             text = new
 
-    def line(self, line):
-        """Returns what is wrong with a line of a log, or None."""
+    def look(self, text, patterns=True):
+        """Kinds of anything left in one string."""
+        for version in self.versions(text):
+            yield from self.terms(version)
+            if patterns:
+                yield from self.secrets(version)
+            for coded in self.coded:
+                if coded in version:
+                    yield "base64 of a name or email"
+
+    def line(self, line, source):
+        """Returns what is wrong with a line of a log (or None), and what to doubt."""
         if not line.strip():
-            return None
+            return None, []
         try:
-            todo = [json.loads(line, object_pairs_hook=lambda pairs: [x for p in pairs for x in p])]
+            value = json.loads(line, object_pairs_hook=lambda p: Pairs(p))
         except (ValueError, RecursionError):
-            return "not valid JSON"
+            return "not valid JSON", []
         for kind in self.look(line, patterns=False):
-            return kind + " left"
-        while todo:
-            value = todo.pop()
-            if isinstance(value, list):
-                todo += value
-            elif isinstance(value, str):
-                for kind in self.look(value):
-                    return kind + " left"
-        return None
+            return kind + " left", []
+        # a key marker in the line, before or after masking, makes long base64 lines certain
+        marked = "PRIVATE KEY" in source
+        found = set()
+        for key, text in strings(value):
+            for kind in self.look(text):
+                return kind + " left", []
+            if re.search("(?i)secret_?access_?key|session_?token", key) and re.fullmatch("[A-Za-z0-9/+=]{30,}", text):
+                return "AWS secret left", []
+            for version in self.versions(text):
+                if marked and key != "signature" and name_like(version):
+                    return "lines of a private key left", []
+                found.update(doubts(key, version))
+        return None, sorted(found)
 
 
 # ------------------------------------------------------------------- the run
@@ -484,7 +719,7 @@ def logs_below(folder):
     logs, others = [], 0
 
     def broken(error):
-        raise Stop("a folder could not be read")
+        raise error
 
     for top, dirs, names in os.walk(folder, onerror=broken):
         dirs.sort()
@@ -499,7 +734,68 @@ def logs_below(folder):
 
 
 def inside(path, folder):
-    return os.path.commonpath([path, folder]) == folder
+    """Whether path is the folder or below it, also where names ignore case."""
+    if os.path.commonpath([path, folder]) == folder:
+        return True
+    while os.path.exists(folder):
+        if os.path.exists(path) and os.path.samefile(path, folder):
+            return True
+        parent = os.path.dirname(path)
+        if parent == path:
+            break
+        path = parent
+    return False
+
+
+def read_words(word_file):
+    """One word or phrase per line; a comment is "#" alone or followed by a space."""
+    try:
+        with open(word_file, encoding="utf-8-sig") as f:
+            lines = [w.strip() for w in f]
+    except (OSError, UnicodeError):
+        raise Stop("the word file of -m could not be read as UTF-8 text")
+    words = []
+    for number, word in enumerate(lines, 1):
+        if not word or word == "#" or word.startswith(("# ", "#\t")):
+            continue
+        if len(word) < 3 or not any(c.isalpha() for c in word):
+            raise Stop("line %d of the word file: a word needs a letter and at least 3 characters" % number)
+        words.append(word)
+    return words
+
+
+def swap_in(staging, written, out):
+    """Builds the new output folder beside the old one, then exchanges the two."""
+    parent = os.path.dirname(out)
+    os.makedirs(parent, exist_ok=True)
+    work = tempfile.mkdtemp(prefix=os.path.basename(out) + ".", dir=parent)
+    try:
+        new, old = os.path.join(work, "new"), os.path.join(work, "old")
+        if os.path.isdir(out):
+            shutil.copytree(out, new, symlinks=True)
+        else:
+            os.mkdir(new)
+        for target in written:
+            final = os.path.join(new, target)
+            try:
+                os.makedirs(os.path.dirname(final), exist_ok=True)
+                if not inside(os.path.realpath(os.path.dirname(final)), os.path.realpath(new)):
+                    raise Stop("a link in the output folder leads out of it")
+                if os.path.islink(final):
+                    os.remove(final)  # never write through a link
+                shutil.copyfile(os.path.join(staging, target), final)
+            except OSError as e:
+                raise OSError(e.errno, e.strerror, os.path.join(out, target))
+        if os.path.lexists(out):
+            os.rename(out, old)
+        try:
+            os.rename(new, out)
+        except BaseException:
+            if os.path.lexists(old):
+                os.rename(old, out)
+            raise
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
 
 
 def arguments(args):
@@ -526,17 +822,16 @@ def arguments(args):
 
 def run(script_dir, args, shown):
     out, word_file, force, folders = arguments(args)
-    words = []
+    words = read_words(word_file) if word_file else []
     if word_file:
-        try:
-            with open(word_file, encoding="utf-8-sig") as f:
-                words = [w.strip() for w in f if w.strip() and not w.strip().startswith("#")]
-        except (OSError, UnicodeError):
-            raise Stop("the word file of -m could not be read as UTF-8 text")
+        print("extra words: %d" % len(words))
     who = machine(script_dir)
     skip = os.environ.get("COLLECT_SESSIONS_TEST_SKIP", "")  # lets the test prove the check
+    if skip:
+        print("!!! COLLECT_SESSIONS_TEST_SKIP=%s: masking is partly switched off. DO NOT PUBLISH this output. !!!" % skip)
     rules = {"terms": [t for t in terms(who, words) if skip not in (t.kind, t.label)],
              "homes": [] if skip == "home" else list(home_patterns(who["homes"])),
+             "cut": list(cut_off(who["users"])),
              "skip": skip}
     check = Check(who, words)
 
@@ -586,7 +881,7 @@ def run(script_dir, args, shown):
 
     counts, total = dict.fromkeys(MASKS, 0), 0
     with tempfile.TemporaryDirectory(prefix="collect-sessions-") as staging:
-        written = {}
+        written, origins = {}, {}
         for path, target in plan:
             lines, ended = read_lines(path)
             new = []
@@ -601,11 +896,11 @@ def run(script_dir, args, shown):
             os.makedirs(os.path.dirname(staged), exist_ok=True)
             with open(staged, "wb") as f:
                 f.write(("\n".join(new) + ("\n" if ended else "")).encode("utf-8", "surrogateescape"))
-            written[target] = len(lines)
+            written[target], origins[target] = len(lines), path
             total += len(lines)
 
         # Read everything again from disk, with what was in the folder before.
-        problems = []
+        problems, suspicions = [], []
         kept = [(os.path.join(out, rel), rel, None) for rel in old if rel not in written]
         every = [(os.path.join(staging, t), t, n) for t, n in written.items()] + kept
         for index, (path, rel, expected) in enumerate(every, 1):
@@ -620,8 +915,10 @@ def run(script_dir, args, shown):
             lines = read_lines(path)[0]
             if expected is not None and len(lines) != expected:
                 problems.append(shown_name + ": the number of lines changed")
+            sources = read_lines(origins[rel])[0] if expected is not None else lines
             for number, line in enumerate(lines, 1):
-                wrong = check.line(line)
+                wrong, doubtful = check.line(line, sources[number - 1] if number <= len(sources) else line)
+                suspicions += ["%s line %d: %s" % (shown_name, number, kind) for kind in doubtful]
                 if wrong:
                     problems.append("%s line %d: %s" % (shown_name, number, wrong))
         if problems:
@@ -629,26 +926,18 @@ def run(script_dir, args, shown):
                 print("  " + problem)
             raise Stop("the check found %d problem(s); nothing was written" % len(problems))
 
-        made = []
-        try:
-            for target in written:
-                final = os.path.join(out, target)
-                os.makedirs(os.path.dirname(final), exist_ok=True)
-                if not inside(os.path.realpath(os.path.dirname(final)), out):
-                    raise Stop("a link in the output folder leads out of it")
-                made.append(final)
-                if os.path.lexists(final):
-                    os.remove(final)  # never write through a link
-                shutil.move(os.path.join(staging, target), final)
-        except BaseException:
-            for final in made:
-                if os.path.lexists(final):
-                    os.remove(final)
-            raise
+        swap_in(staging, written, out)
 
     print("files: %d\nlines: %d\nsessions: %d" % (len(plan), total, sessions))
     print("masks: " + ", ".join("[%s] %d" % (m, counts[m]) for m in MASKS))
     print("%d other files left out" % others)
+    if suspicions:
+        print("\nwritten, with %d suspicion(s):" % len(suspicions))
+        for suspicion in suspicions:
+            print("  " + suspicion)
+        print("Look at these before you publish")
+        return 3
+    return 0
 
 
 def main():
@@ -659,12 +948,20 @@ def main():
     signal.signal(signal.SIGHUP, interrupted)
     shown = []  # the masking of names, once it is ready
     try:
-        run(sys.argv[1], sys.argv[2:], shown)
+        return run(sys.argv[1], sys.argv[2:], shown)
     except Stop as e:
         print("collect-sessions: %s" % e, file=sys.stderr)
         return 1
     except KeyboardInterrupt:
         print("collect-sessions: interrupted", file=sys.stderr)
+        return 1
+    except shutil.Error as e:  # from copying the earlier export
+        path, _, why = e.args[0][0]
+        print("collect-sessions: %s: %s" % (shown[0](str(path)) if shown else "a file", why.split(":")[0]), file=sys.stderr)
+        return 1
+    except OSError as e:
+        name = shown[0](e.filename) if shown and isinstance(e.filename, str) else "a file"
+        print("collect-sessions: %s: %s" % (name, e.strerror or type(e).__name__), file=sys.stderr)
         return 1
     except Exception as e:  # a message or traceback could quote a log
         where = e.__traceback__
@@ -672,7 +969,6 @@ def main():
             where = where.tb_next
         print("collect-sessions: failed (%s at script line %d)" % (type(e).__name__, where.tb_lineno), file=sys.stderr)
         return 1
-    return 0
 
 
 sys.exit(main())

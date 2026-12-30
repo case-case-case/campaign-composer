@@ -8,7 +8,7 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/collect test.XXXXXX") || exit 1
 trap 'rm -rf "$tmp"' EXIT
 trap 'exit 1' HUP INT TERM
 exec python3 -I - "$here/collect-sessions.sh" "$tmp" <<'PY'
-import base64, json, os, shutil, subprocess, sys
+import base64, json, os, shutil, signal, subprocess, sys, time
 
 SCRIPT, TMP = sys.argv[1], os.path.realpath(sys.argv[2])
 USER = "zelihamade"
@@ -64,7 +64,7 @@ subprocess.run(["git", "-C", repo, "config", "user.email", REPOMAIL], check=True
 
 
 def machine(user=USER, full=FULL, host=HOST):
-    bin_ = TMP + "/bin-" + user
+    bin_ = "%s/bin-%s-%d" % (TMP, user, len(os.listdir(TMP)))
     write(bin_ + "/id", '#!/bin/sh\ncase "$1" in\n-un) echo "%s";;\n-F) echo "%s";;\n*) exit 1;;\nesac\n' % (user, full), 0o755)
     write(bin_ + "/hostname", '#!/bin/sh\necho "%s"\n' % host, 0o755)
     for name in ("scutil", "getent"):
@@ -227,9 +227,9 @@ check("test phones, times and ids stay", stay, stay)
 
 # 5. Extra words.
 words = TMP + "/my words.txt"
-write(words, "# a comment\n\nOtherProj\nSecret Service Hub\nqz\n")
+write(words, "# a comment\n\nOtherProj\nSecret Service Hub\nqzv\n")
 o = TMP + "/out/words"
-r = run("-m", words, "-o", o, session("words", J({"t": "otherproj_db secret-service-hub QZ, a comment"})))
+r = run("-m", words, "-o", o, session("words", J({"t": "otherproj_db secret-service-hub QZV, a comment"})))
 case("words from -m are masked, comments and blank lines ignored",
      r.returncode == 0 and json.loads(read(o + "/words/s1.jsonl"))["t"] == "[masked]_db [masked] [masked], a comment", r.stdout)
 case("the word file and its words are neither copied nor printed",
@@ -283,8 +283,8 @@ o = TMP + "/out/badjson"
 r = run("-o", o, session("bad", "{}", '{"t": "cut'))
 case("a line that is not valid JSON is an error", r.returncode != 0 and not tree(o) and "line 2" in r.stdout, r.stdout)
 o = TMP + "/out/number"
-write(words, "55512345\n")
-r = run("-m", words, "-o", o, session("num", '{"n": 55512345}'))
+write(words, "5e55512\n")
+r = run("-m", words, "-o", o, session("num", '{"n": 5e55512}'))
 case("a masked number leaves valid JSON", r.returncode == 0 and read(o + "/num/s1.jsonl") == '{"n": "[masked]"}\n', r.stdout)
 
 # 8. Size and tools.
@@ -302,6 +302,192 @@ r = subprocess.run([shutil.which("sh"), SCRIPT, "-o", "x", "y"], env={"PATH": no
 case("a missing python3 is said clearly", r.returncode != 0 and "python3" in r.stdout, r.stdout)
 r = run("-o", TMP + "/out/none")
 case("no session folder is an error", r.returncode != 0 and "usage" in r.stdout, r.stdout)
+
+# 9. Names that are cut off or joined, and the rest of the review.
+AY = machine(user="aylindenizoz", full="Aylin Deniz Öztürk", host="localhost")
+
+
+def ay(label, text, want):
+    got = masked(text, env=AY)
+    case(label, got == want, "got %r" % got)
+
+
+def stopped(label, value, env=None, name="stop", **extra):
+    o = TMP + "/out/" + name
+    shutil.rmtree(o, ignore_errors=True)
+    r = run("-o", o, session(name, value), env=env, **extra)
+    case(label, r.returncode == 1 and not tree(o) and "line 1" in r.stdout, r.stdout)
+
+
+ay("a cut off home path", "ls /Users/aylindeni", "ls /Users/[user]")
+ay("a cut off folder name", "-Users-aylindenizo\u2026 x", "-Users-[user]\u2026 x")
+ay("another name under /Users and /home", "/Users/qwerty/a /home/qwerty.x", "/Users/[user]/a /home/[user]")
+stay = "/Users/Shared/x /Users/runner/work src/home/index.ts my-home-page"
+ay("public folders and other homes stay", stay, stay)
+ay("a cut off user name", "aylindeniz console, aylinde+", "[user] console, [user]+")
+CUT = machine(user="bartholomew", full="", host="localhost")
+stopped("the check stops a cut off user name that masking missed", J({"t": "ps bartholo+ x"}), env=CUT,
+        COLLECT_SESSIONS_TEST_SKIP="user")
+stopped("the check stops another home path that masking missed", J({"t": "/home/qwerty/x"}), env=CUT,
+        COLLECT_SESSIONS_TEST_SKIP="user")
+ay("name parts written together", "AylinDeniz denizozturk aozturk a.ozturk", "[user] [user] [user] [user]")
+ay("a long name part inside a word", "Aylins-MBP.home", "[user]s-MBP.home")
+stopped("the check stops joined names that masking missed", J({"t": "by denizozturk"}), env=AY,
+        COLLECT_SESSIONS_TEST_SKIP="user")
+
+for form in ("\u00d6ZT\u00dcRK", "\u00f6zt\u00fcrk", "OZTURK", "O\u0308ZTU\u0308RK"):
+    ay("a name in this spelling alone: " + ascii(form), form, "[user]")
+CAPS = machine(user="gi", full="G\u00fcl\u015fen \u0130nan\u00e7", host="localhost")
+for form in ("\u0130NAN\u00c7", "G\u00dcL\u015eEN", "inan\u00e7", "INANC"):
+    got = masked(form, env=CAPS)
+    case("a name in this spelling alone: " + ascii(form), got == "[user]", "got %r" % got)
+check("a name in this spelling alone: ZEL\u00ceHA", "ZEL\u00ceHA", "[user]")
+for label, form in (("octal", r"\303\226zt\303\274rk"), ("hex", r"\xc3\x96zt\xc3\xbcrk")):
+    ay("a name in %s byte escapes" % label, form, "[user]")
+
+# Key blocks in lists.
+line1, line2 = "MIIEowIBAAKCAQEA7" + body, "Zx9" + body + body[:8]
+BEGIN, END = "-----BEGIN PRIVATE" + " KEY-----", "-----END PRIVATE" + " KEY-----"
+
+
+def value_of(obj, name="lst"):
+    o = TMP + "/out/" + name
+    shutil.rmtree(o, ignore_errors=True)
+    r = run("-o", o, session(name, J(obj)))
+    return json.loads(read(o + "/" + name + "/s1.jsonl")) if r.returncode == 0 else r.stdout
+
+
+got = value_of({"l": [BEGIN, line1, line2, END, "after"]})
+case("a key block stored as a list of lines", got == {"l": ["[key]"] * 4 + ["after"]}, got)
+got = value_of({"l": ["before", line1, line2, END]})
+case("the tail of a key block in a list", got == {"l": ["before"] + ["[key]"] * 3}, got)
+got = value_of({"l": "x\n3\t%s\n4\t%s\n5\t%s" % (line1, line2, END)})
+case("the tail of a numbered key block", isinstance(got, dict) and line1 not in got["l"] and line2 not in got["l"], got)
+stopped("the check stops key lines next to a key marker", J({"a": BEGIN, "b": line1}))
+
+# AWS as its tools print them.
+aws = "wJalrXUtnFEMI/K7MDENG+bPxRfiCY" + "EXAMPLEKEY0"
+got = value_of({"SecretAccessKey": aws, "SessionToken": aws})
+case("AWS credentials as JSON fields", got == {"SecretAccessKey": "[key]", "SessionToken": "[key]"}, got)
+check("AWS credentials printed inside a string", '"SecretAccessKey": "%s", "SessionToken": "%s"' % (aws, aws),
+      '"SecretAccessKey": "[key]", "SessionToken": "[key]"')
+stopped("the check stops AWS fields that masking missed", J({"SecretAccessKey": aws}), COLLECT_SESSIONS_TEST_SKIP="key")
+check("AWS_SESSION_TOKEN", "export AWS_SESSION_TOKEN=" + aws, "export AWS_SESSION_TOKEN=[key]")
+
+# Shapes the review found.
+check("a colour code without its escape character", "[31m" + tokens["Hugging Face token"] + "[0m", "[31m[key][0m")
+check("a quoted bearer token", "Bearer '%s'" % body, "Bearer '[key]'")
+check("bearer with a colon", "bearer: " + body, "bearer: [key]")
+
+# The word file.
+o = TMP + "/out/hash"
+write(words, "# comment\n#\n#internal-room\nShopHub\n")
+r = run("-m", words, "-o", o, session("hash", J({"t": "in #internal-room: shop-hub shop_hub Shop.Hub shophub SHOP HUB"})))
+got = json.loads(read(o + "/hash/s1.jsonl"))["t"] if r.returncode == 0 else r.stdout
+case("a word that starts with # is a word", got.startswith("in [masked]:"), got)
+case("words match whatever joins their parts", got.endswith(": " + " ".join(["[masked]"] * 5)), got)
+case("the number of extra words is said", "extra words: 2" in r.stdout, r.stdout)
+for bad in ("ab", "12345", "--"):
+    write(words, "fine\n" + bad + "\n")
+    r = run("-m", words, "-o", TMP + "/out/bad-word", session("bw", "{}"))
+    case("a word such as %r is refused" % bad, r.returncode == 1 and "line 2" in r.stdout
+         and not tree(TMP + "/out/bad-word"), r.stdout)
+r = run("-o", TMP + "/out/loud", session("loud", "{}"), COLLECT_SESSIONS_TEST_SKIP="key")
+case("the test switch is announced loudly", "COLLECT_SESSIONS_TEST_SKIP" in r.stdout and "DO NOT PUBLISH" in r.stdout, r.stdout)
+
+# Suspicions: written, listed, and a status of their own.
+random = "q7RkT2mZp9XwB4nLc8VhJ3sFd6GyA1eUo5iNtKbM0zQx"
+for label, obj, kind, hidden in (
+        ("a password in text", {"t": "password=correct-horse-battery"}, "secret word", "correct-horse"),
+        ("a password field", {"password": "correcthorsebattery"}, "secret word", "correcthorse"),
+        ("Basic authorization", {"t": "Basic dXNlcjpodW50ZXIy"}, "Basic", "dXNlcjpo"),
+        ("curl -u", {"t": "curl -s -u admin:hunter2 http://localhost"}, "curl -u", "hunter2"),
+        ("a long random string", {"t": "got " + random}, "random", random),
+        ("an unfilled path under /Users", {"t": "cd /Users/$WHO/x"}, "/Users/", "$WHO")):
+    o = TMP + "/out/sus"
+    shutil.rmtree(o, ignore_errors=True)
+    r = run("-o", o, session("sus", "{}", J(obj)))
+    case("suspicion: " + label, r.returncode == 3 and tree(o) and "Look at these before you publish" in r.stdout
+         and "sus/s1.jsonl line 2" in r.stdout and kind in r.stdout and hidden not in r.stdout, (r.returncode, r.stdout))
+calm = {"a": "commit 9a6696a1b2c3d4e5f60718293a4b5c6d7e8f9012", "b": "0b5e1234-5321-4321-9abc-053212345670",
+        "c": "sha512-" + random + random + "==", "d": "go.sum h1:" + random + "=", "e": "msg_01" + random,
+        "signature": random, "f": "Basic information", "g": "internal/httpapi/campaigns_events_test.go",
+        "h": {"type": "base64", "data": random}, "input_tokens": 123456789012}
+r = run("-o", TMP + "/out/calm", session("calm", J(calm)))
+case("hashes, ids and checksums are not suspicions", r.returncode == 0, r.stdout)
+
+# Folders, failures and links.
+a = TMP + "/in put/case"
+session("case", "{}")
+if os.path.exists(TMP + "/in put/CASE"):
+    r = run("-o", TMP + "/in put/CASE/out", a)
+    case("output inside input is seen whatever the case", r.returncode == 1 and not os.path.exists(a + "/out"), r.stdout)
+else:
+    print("skip output inside input in another case (file names are case sensitive here)")
+
+o = TMP + "/out/swap"
+first = session("first", J({"t": "old"}))
+run("-o", o, first)
+session("first", J({"t": "new"}))
+second = session("second", "{}")
+write(o + "/second", "in the way\n")
+before = tree(o)
+r = run("-f", "-o", o, first, second)
+case("a failed move leaves the earlier export as it was", r.returncode == 1 and tree(o) == before
+     and sorted(os.listdir(TMP + "/out")) == sorted(n for n in os.listdir(TMP + "/out") if not n.startswith("swap.")),
+     (r.stdout, sorted(tree(o))))
+case("a failed move names the file and the reason, not a script line",
+     "second" in r.stdout and "script line" not in r.stdout and ("exists" in r.stdout or "directory" in r.stdout.lower()), r.stdout)
+os.remove(o + "/second")
+r = run("-f", "-o", o, first, second)
+case("-f swaps in the new export", r.returncode == 0 and b"new" in tree(o)["first/s1.jsonl"]
+     and not [n for n in os.listdir(TMP + "/out") if n.startswith("swap.")], r.stdout)
+
+if os.geteuid():
+    folder = session("locked", "{}")
+    write(folder + "/inner/x.jsonl", "{}\n")
+    os.chmod(folder + "/inner", 0)
+    r = run("-o", TMP + "/out/locked", folder)
+    os.chmod(folder + "/inner", 0o755)
+    case("an unreadable folder is an error that names it", r.returncode == 1 and "inner" in r.stdout
+         and "Permission denied" in r.stdout and not tree(TMP + "/out/locked"), r.stdout)
+    os.chmod(folder + "/s1.jsonl", 0)
+    r = run("-o", TMP + "/out/locked", folder)
+    os.chmod(folder + "/s1.jsonl", 0o644)
+    case("an unreadable file is an error that names it", r.returncode == 1 and "s1.jsonl" in r.stdout
+         and "Permission denied" in r.stdout and "script line" not in r.stdout, r.stdout)
+else:
+    print("skip unreadable folder and file (running as root)")
+
+folder = session("links", "{}")
+write(TMP + "/elsewhere/real.jsonl", J({"t": "linked " + MAIL}) + "\n")
+os.symlink(TMP + "/elsewhere/real.jsonl", folder + "/link.jsonl")
+os.symlink(TMP + "/elsewhere", folder + "/linked-folder")
+o = TMP + "/out/links"
+r = run("-o", o, folder)
+case("a linked log is copied masked, a linked folder is left out", r.returncode == 0
+     and sorted(tree(o)) == ["links/link.jsonl", "links/s1.jsonl"] and "1 other files left out" in r.stdout
+     and MAIL.encode() not in tree(o)["links/link.jsonl"] and MAIL in read(TMP + "/elsewhere/real.jsonl"), r.stdout)
+write(TMP + "/victim.jsonl", "{}\n")
+os.remove(o + "/links/s1.jsonl")
+os.symlink(TMP + "/victim.jsonl", o + "/links/s1.jsonl")
+session("links", J({"t": "fresh"}))
+r = run("-f", "-o", o, folder)
+case("a link in the output is replaced, not written through", r.returncode == 0
+     and read(TMP + "/victim.jsonl") == "{}\n" and not os.path.islink(o + "/links/s1.jsonl"), r.stdout)
+
+folder = session("slow", *[J({"t": ("word " + MAIL + " ") * 2000})] * 400)
+scratch = TMP + "/scratch"
+os.makedirs(scratch)
+p = subprocess.Popen(["sh", repo + "/scripts/collect-sessions.sh", "-o", TMP + "/out/slow", folder],
+                     env=dict(ENV, TMPDIR=scratch), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
+while p.poll() is None and not os.listdir(scratch):
+    time.sleep(0.01)
+time.sleep(0.2)
+p.send_signal(signal.SIGTERM)
+said = p.communicate(timeout=120)[0]
+case("an interrupted run leaves nothing behind", p.returncode == 1 and "interrupted" in said
+     and not tree(TMP + "/out/slow") and not os.listdir(scratch), (p.returncode, said))
 
 print("%d failed" % len(failed))
 sys.exit(1 if failed else 0)
