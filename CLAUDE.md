@@ -4,7 +4,9 @@
 
 - `make up` / `make down`: start and stop the app (`PORT` changes the host port, default 8080)
 - `make test-go`: all Go tests in Docker; narrow with `PKG=./internal/db RUN=TestName`
+- `make test-web`: type check, tests and production build of the web app in Docker
 - `go vet ./...`: quick local check
+- `npm run dev` in `web/`, after `npm ci`: the web app with live reload, for the app on port 8080 (needs Node 24)
 - `go test ./internal/llm -run TestRequests -update`: writes the requests in `testdata` again after a change to a prompt or schema
 
 ## Layout
@@ -31,7 +33,9 @@
 - `internal/logging`: sets up `log/slog` for every program and discards Go's standard log, which could print a provider's answer
 - `internal/testdb`: a separate database for each test, and campaigns with messages to send
 - `migrations/`: goose SQL files, embedded in the binaries
-- `web/embed.go`: embeds `web/dist`
+- `web/embed.go`: embeds `web/dist`, which holds only `.gitkeep` until the image builds the web app
+- `web/src`: the web app: `api.ts` (every request and its types), `router.ts`, `styles.css` (all colours, sizes and shared classes), `pages/`, `components/`, `composables/`
+- `web/src/testing`: a stand-in for the server at the level of `fetch`, and sample campaigns
 - `docs/superpowers/`: design and plan
 
 ## Rules

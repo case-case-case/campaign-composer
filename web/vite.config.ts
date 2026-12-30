@@ -1,0 +1,21 @@
+import vue from '@vitejs/plugin-vue'
+import { defineConfig } from 'vitest/config'
+
+export default defineConfig({
+  plugins: [vue()],
+  build: {
+    // The content security policy allows no data: addresses, so a small file has
+    // to stay a file.
+    assetsInlineLimit: 0,
+    // public/.gitkeep is copied into dist, which web/embed.go needs to compile.
+    emptyOutDir: true,
+  },
+  // For `npm run dev`, with the app running on its usual port.
+  server: { proxy: { '/api': 'http://localhost:8080' } },
+  test: {
+    environment: 'jsdom',
+    include: ['src/**/*.test.ts'],
+    setupFiles: ['src/testing/setup.ts'],
+    restoreMocks: true,
+  },
+})

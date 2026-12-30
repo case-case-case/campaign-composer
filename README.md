@@ -1,6 +1,6 @@
 # Smart Campaign Composer
 
-A marketer writes a campaign request in Turkish, reviews the audience and the SMS and email text that Claude proposes, and approves it. Two workers then send it through a mock provider. So far all of this works over an HTTP API; the web interface isn't built yet.
+A marketer writes a campaign request in Turkish, reviews the audience and the SMS and email text that Claude proposes, and approves it. Two workers then send it through a mock provider. All of this works over an HTTP API. The web interface has the list of campaigns and the form for a new request; the rest of it isn't built yet.
 
 ## Setup
 
@@ -11,6 +11,8 @@ make up     # or: docker compose up -d --build --wait
 curl -i localhost:8080/readyz
 make down
 ```
+
+Then open `http://localhost:8080`. The interface is in Turkish.
 
 `/healthz` says the process is running. `/readyz` says it can reach a migrated database. If port 8080 is taken, run `PORT=18080 make up` and use that port.
 
@@ -95,16 +97,19 @@ Prometheus metrics, which hold no customer data:
 
 ## Tests
 
-The Go tests need only Docker and make. They run in containers against a temporary PostgreSQL.
+The tests need only Docker and make. The Go tests run in containers against a temporary PostgreSQL. `make test-web` checks the types of the web app, runs its tests and builds it.
 
 ```sh
 make test-go
 make test-go PKG=./internal/db RUN=TestMigrateTwiceIsSafe
+make test-web
 ```
+
+The tests of the web app use a simulated browser and stand in for the server.
 
 ## Layout
 
-The api and the workers are Go programs backed by one PostgreSQL database. A one-off `setup` container runs the migrations and seeds an empty database before they start. The full design is in `docs/superpowers/specs/`, and the reasons for the main choices are in `DECISIONS.md`.
+The api and the workers are Go programs backed by one PostgreSQL database. The web app in `web/` is Vue with TypeScript; the image builds it, and the api serves it. A one-off `setup` container runs the migrations and seeds an empty database before they start. The full design is in `docs/superpowers/specs/`, and the reasons for the main choices are in `DECISIONS.md`.
 
 ## Known limitations
 
@@ -112,4 +117,4 @@ The api and the workers are Go programs backed by one PostgreSQL database. A one
 
 Not built yet:
 
-- web interface
+- audience, messages, approval and live tracking in the web interface

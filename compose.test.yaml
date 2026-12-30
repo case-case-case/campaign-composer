@@ -31,6 +31,15 @@ services:
       test-db:
         condition: service_healthy
 
+  # The sources are in the image, so nothing is written to web/ on the host.
+  web-test:
+    build:
+      context: .
+      target: web-source
+    # It needs none, and `make test-go` removes the network of this project.
+    network_mode: none
+    command: sh -c "npm run check && npm test && npm run build"
+
 volumes:
   go-mod:
   go-build:

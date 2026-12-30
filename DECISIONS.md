@@ -12,11 +12,11 @@
 
 ## 2. Go backend, Vue frontend
 
-**Decision:** Go for the server programs; Vue 3 with TypeScript for the interface, which will be served by the api.
+**Decision:** Go for the server programs; Vue 3 with TypeScript for the interface, which the api serves.
 
 **Alternatives:** one language on both sides, such as TypeScript with Node; a separate web server for the frontend.
 
-**Why:** goroutines and contexts suit concurrent sending workers, and Go builds small binaries that fit in one image. Vue covers the few pages needed with little setup. Serving the frontend from the api will give one address and no cross-origin setup.
+**Why:** goroutines and contexts suit concurrent sending workers, and Go builds small binaries that fit in one image. Vue covers the few pages needed with little setup. Serving the frontend from the api gives one address and no cross-origin setup.
 
 **Cost:** two toolchains, and types are not shared between server and interface.
 

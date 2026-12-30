@@ -1,0 +1,82 @@
+import { flushPromises } from '@vue/test-utils'
+import { describe, expect, it } from 'vitest'
+import { button, openApp } from '../testing/app'
+import { finished, id, onlyBrief } from '../testing/data'
+import { apiError, fakeApi, json, later, noConnection } from '../testing/fakeApi'
+
+describe('CampaignsPage', () => {
+  it('lists drafts and approved campaigns, each with its page', async () => {
+    const api = fakeApi(finished())
+    const { campaign } = finished()
+    api.once('LIST', () =>
+      json({ campaigns: [campaign, { ...campaign, id: 'b', brief: 'Eski', status: 'approved', approved_at: '2026-12-29T08:00:00Z' }] }),
+    )
+    const { page } = await openApp('/')
+    expect(page.text()).toContain('Taslak')
+    expect(page.text()).toContain('Onaylandı')
+    expect(page.findAll('main li a').map((a) => a.attributes('href'))).toEqual([`/campaigns/${id}`, '/campaigns/b'])
+  })
+
+  it('shows that it is loading', async () => {
+    const api = fakeApi(finished())
+    api.once('LIST', later().reply)
+    const { page } = await openApp('/')
+    expect(page.text()).toContain('Kampanyalar yükleniyor')
+  })
+
+  it('opens the form at once if there is no campaign yet', async () => {
+    const api = fakeApi(finished())
+    api.once('LIST', () => json({ campaigns: [] }))
+    const { page } = await openApp('/')
+    expect(page.text()).toContain('Henüz kampanya yok')
+    expect(page.find('[data-testid="brief"]').exists()).toBe(true)
+  })
+
+  it('says that the server cannot be reached, and tries again', async () => {
+    const api = fakeApi(finished())
+    api.once('LIST', noConnection)
+    api.once('META', noConnection)
+    const { page } = await openApp('/')
+    expect(page.text()).toContain('Sunucuya ulaşılamıyor')
+    await button(page, 'Tekrar dene').trigger('click')
+    await flushPromises()
+    expect(page.text()).toContain(finished().campaign.brief)
+    expect(page.text()).toContain('Mock LLM')
+  })
+
+  it('creates a campaign and opens it', async () => {
+    const api = fakeApi(onlyBrief())
+    const { page, router } = await openApp('/')
+    await button(page, 'Yeni kampanya').trigger('click')
+    await page.get('[data-testid="brief"]').setValue('Yeni istek')
+    await page.get('[data-testid="generate"]').trigger('click')
+    await flushPromises()
+    await flushPromises()
+    expect(api.sent('CREATE').map((c) => c.body)).toEqual([{ brief: 'Yeni istek' }])
+    expect(router.currentRoute.value.fullPath).toBe(`/campaigns/${id}`)
+  })
+
+  it('leaves the judgement about a brief to the server', async () => {
+    const api = fakeApi(finished())
+    api.once('CREATE', () => apiError(400, 'bad_input', 'Sorun var.', { problems: [{ field: 'brief', code: 'empty', message: 'Kampanya isteği boş.' }] }))
+    const { page } = await openApp('/')
+    await button(page, 'Yeni kampanya').trigger('click')
+    await page.get('[data-testid="generate"]').trigger('click')
+    await flushPromises()
+    expect(api.sent('CREATE')).toHaveLength(1)
+    expect(page.text()).toContain('Kampanya isteği boş.')
+  })
+
+  it('creates one campaign for two clicks', async () => {
+    const api = fakeApi(onlyBrief())
+    api.once('CREATE', later().reply)
+    const { page } = await openApp('/')
+    await button(page, 'Yeni kampanya').trigger('click')
+    await page.get('[data-testid="brief"]').setValue('Yeni istek')
+    const send = page.get<HTMLButtonElement>('[data-testid="generate"]').element
+    send.click()
+    send.click()
+    await flushPromises()
+    expect(api.sent('CREATE')).toHaveLength(1)
+  })
+})

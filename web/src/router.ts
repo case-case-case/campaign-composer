@@ -1,0 +1,27 @@
+import { nextTick } from 'vue'
+import { createRouter, type RouterHistory } from 'vue-router'
+import CampaignsPage from './pages/CampaignsPage.vue'
+import ComposerPage from './pages/ComposerPage.vue'
+import NotFoundPage from './pages/NotFoundPage.vue'
+
+export function createAppRouter(history: RouterHistory) {
+  const router = createRouter({
+    history,
+    scrollBehavior: (_to, _from, saved) => saved ?? { top: 0 },
+    // The titles say nothing about a campaign, because the browser keeps them in
+    // its history.
+    routes: [
+      { path: '/', component: CampaignsPage, meta: { title: 'Kampanyalar' } },
+      { path: '/campaigns/:id', component: ComposerPage, props: true, meta: { title: 'Kampanya' } },
+      { path: '/:any(.*)*', component: NotFoundPage, meta: { title: 'Sayfa bulunamadı' } },
+    ],
+  })
+  router.afterEach(async (to, from, failure) => {
+    if (failure) return
+    document.title = String(to.meta.title)
+    if (from.matched.length === 0) return // the first page, which the browser announces
+    await nextTick()
+    document.querySelector('main')?.focus({ preventScroll: true })
+  })
+  return router
+}
