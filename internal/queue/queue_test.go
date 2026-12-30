@@ -154,6 +154,9 @@ func pauseSMS(t *testing.T, pool *pgxpool.Pool) {
 func TestClaimIsExclusive(t *testing.T) {
 	const total, workers = 200, 8
 	q, pool := setup(t, total)
+	// Half of them wait, and half were lost by a worker that crashed.
+	claim(t, q, total/2)
+	exec(t, pool, `UPDATE messages SET lease_until = clock_timestamp() - interval '1 second' WHERE state = 'sending'`)
 
 	var mu sync.Mutex
 	claimed := map[string]string{} // token by message ID

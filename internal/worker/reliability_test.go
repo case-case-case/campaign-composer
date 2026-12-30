@@ -289,6 +289,8 @@ func TestNoDuplicatesUnderFaults(t *testing.T) {
 	t.Parallel()
 	const messages = 300
 	s := newStack(t, mockprovider.Config{MaxDelay: 50 * time.Millisecond, DropRate: 0.05, ErrorRate: 0.05, Limit: 1000, Seed: 1})
+	// So many at once that retries without a slot of their own would break the limit.
+	s.provider.Script("sms", times("500", 40)...)
 	testdb.Campaign(t, s.pool, channel.SMS, messages)
 	for range 4 {
 		start(t, s.worker(), channel.SMS)

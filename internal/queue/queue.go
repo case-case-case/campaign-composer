@@ -62,10 +62,10 @@ func (q *Queue) Claim(ctx context.Context, ch channel.Channel, n int) ([]Message
 	// campaign they would wait until nearly all of it is sent.
 	//
 	// They can't hold up the others for long. Only a claimed message has a lease,
-	// so there are never more of them than the stopped workers had in hand, and
-	// each comes back only when a new lease has run out. A message that crashes
-	// every worker does that at most MaxAttempts times, because each attempt is
-	// counted before its request. Then it ends here.
+	// so these are only the ones that a worker claimed and then lost, and each
+	// comes back only when a new lease has run out. A message that crashes every
+	// worker does that at most MaxAttempts times, because each attempt is counted
+	// before its request. Then it ends here.
 	//
 	// expired and waiting are separate so that each can use its partial index.
 	// Together they may lock more than n rows. Those that due leaves out are free

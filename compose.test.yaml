@@ -21,11 +21,12 @@ services:
     working_dir: /src
     # Some tests measure time, and compiling or another package beside them would
     # slow them down. So everything is compiled first, and then the tests of one
-    # package run at a time. A command replaces "./...", as `make test-go` does.
+    # package run at a time. `-exec true` starts no test meanwhile. A command
+    # replaces "./...", as `make test-go` does.
     entrypoint:
       - sh
       - -c
-      - go test -race "$$@" -run '^$$' >/dev/null && exec go test -race -count=1 -p 1 "$$@"
+      - go test -race -exec true "$$@" -run '^$$' >/dev/null && exec go test -race -count=1 -p 1 "$$@"
       - go-test
     command: ["./..."]
     environment:
