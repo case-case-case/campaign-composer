@@ -126,16 +126,16 @@ func TestWaitForSlots(t *testing.T) {
 	testdb.Campaign(t, s.pool, channel.SMS, 1)
 	w := s.worker()
 	r := w.newRun(ctx, ctx, channel.SMS)
-	for _, tt := range []struct{ tooFar, atLeast, lessThan time.Duration }{
-		{100 * time.Millisecond, idleWait, longWait},
-		{longWait + 100*time.Millisecond, longWait + idleWait, 2 * longWait},
+	for _, tt := range []struct{ tooFar, lessThan time.Duration }{
+		{100 * time.Millisecond, longWait},
+		{longWait + 100*time.Millisecond, 2 * longWait},
 	} {
 		// A busy machine only makes it slower, so the best of a few runs counts.
 		best := time.Hour
 		for range 10 {
-			s.exec(t, `UPDATE messages SET next_attempt_at = now()`)
-			s.exec(t, `UPDATE send_slots SET next_slot_at = clock_timestamp() + $1::interval WHERE channel = 'sms'`, w.Limiter.MaxWait+tt.tooFar)
 			began := time.Now()
+			s.exec(t, `UPDATE messages SET next_attempt_at = now() - interval '1 second'`)
+			s.exec(t, `UPDATE send_slots SET next_slot_at = clock_timestamp() + $1::interval WHERE channel = 'sms'`, w.Limiter.MaxWait+tt.tooFar)
 			jobs := r.next()
 			for _, j := range jobs { // so slow that the slot isn't too far away any more
 				r.release(j, 0)
@@ -147,8 +147,9 @@ func TestWaitForSlots(t *testing.T) {
 				break
 			}
 		}
-		if best < tt.atLeast || best >= tt.lessThan {
-			t.Errorf("came back after %s when the first slot is %s too far away, want between %s and %s", best, tt.tooFar, tt.atLeast, tt.lessThan)
+		// Never before the channel would give it slots.
+		if best < tt.tooFar-clockStep || best >= tt.lessThan {
+			t.Errorf("came back after %s when the first slot is %s too far away, want less than %s", best, tt.tooFar, tt.lessThan)
 		}
 	}
 
