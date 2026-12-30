@@ -434,7 +434,7 @@
     },
     {
       "id": "new-slogan-winter-flowers",
-      "reason": "The slogan in quotation marks has to be in both texts word for word; everybody who added to the cart counts, whether they bought or not, so this isn't an abandoned cart.",
+      "reason": "The slogan in quotation marks has to be in both texts word for word; everybody who added to the cart counts, whether they bought or not, so this isn't an abandoned cart. The discount is only for potted plants, so the texts have to name them.",
       "brief": "Bursa'da ve Eskişehir'de son 3 haftada sepetine bir şey eklemiş herkes (sonradan satın almış ya da almamış, fark etmez). Saksı bitkilerinde %35 indirim var. Yeni sloganımız hem SMS'te hem e-postada aynen geçmeli, virgülüne bile dokunmayalım: \"Kışın da çiçek açar, yeter ki sen iste!\" Gerisi size kalmış.",
       "is_campaign": true,
       "rule": {"conditions": [
@@ -443,7 +443,7 @@
       ]},
       "channels": ["sms", "email"],
       "has_unsupported": false,
-      "must_contain": ["Kışın da çiçek açar, yeter ki sen iste", "%35"]
+      "must_contain": ["Kışın da çiçek açar, yeter ki sen iste", "%35", "saksı"]
     },
     {
       "id": "new-not-a-campaign-report",
