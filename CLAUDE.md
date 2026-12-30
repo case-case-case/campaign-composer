@@ -9,9 +9,10 @@
 
 ## Layout
 
-- `cmd/api`: HTTP server; `cmd/setup`: runs the migrations, seeds an empty database and exits; `cmd/mockprovider`: fake SMS and email service on :8081; `cmd/worker`: sends on both channels, two copies in Compose
+- `cmd/api`: HTTP server for the API and the web app; `cmd/setup`: runs the migrations, seeds an empty database and exits; `cmd/mockprovider`: fake SMS and email service on :8081; `cmd/worker`: sends on both channels, two copies in Compose
 - `internal/db`: pool, migrations, the `Querier` interface
-- `internal/httpapi`: routes; `internal/channel`: channel names
+- `internal/httpapi`: routes, request bodies by exact names, error answers, server-sent events, protection against other websites, request log, files of the web app
+- `internal/channel`: channel names
 - `internal/mockprovider`: the fake service: idempotency keys, limit, faults and its request log, all in memory
 - `internal/seed`: fake users, consents and events
 - `internal/segment`: the city list and segment rules (strict parsing, validation, Turkish descriptions, the SQL for a rule)

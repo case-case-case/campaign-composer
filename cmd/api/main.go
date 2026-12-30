@@ -1,10 +1,11 @@
-// Command api serves the HTTP API.
+// Command api serves the web app and the HTTP API.
 package main
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"os"
@@ -14,7 +15,9 @@ import (
 
 	"campaigncomposer/internal/db"
 	"campaigncomposer/internal/httpapi"
+	"campaigncomposer/internal/llm"
 	"campaigncomposer/internal/logging"
+	"campaigncomposer/web"
 )
 
 const (
@@ -40,16 +43,21 @@ func run() error {
 	}
 	defer pool.Close()
 
+	app, err := fs.Sub(web.Dist, "dist")
+	if err != nil {
+		return fmt.Errorf("open the web app: %w", err)
+	}
+	model := llm.FromEnv()
 	server := &http.Server{
 		Addr:              address,
-		Handler:           httpapi.New(httpapi.Deps{Pool: pool}),
+		Handler:           httpapi.New(httpapi.Deps{Pool: pool, LLM: model, Web: app, Stopping: ctx}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ErrorLog:          logging.Server(),
 	}
 
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- server.ListenAndServe() }()
-	slog.Info("api listening", "address", address)
+	slog.Info("api listening", "address", address, "llm", model.Name())
 
 	select {
 	case err := <-serveErr:

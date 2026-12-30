@@ -84,7 +84,7 @@
 
 ## 9. Approval is one transaction
 
-**Decision:** `campaign.Approve` locks the campaign row and decides everything after that, in one transaction: it checks the revision, the audience, the text and the confirmations again, creates one message per person and channel, and marks the campaign approved. It reads the people of each channel once, and uses that same list to check the text and to create the messages. The HTTP API isn't built yet, so nothing calls it.
+**Decision:** `campaign.Approve` locks the campaign row and decides everything after that, in one transaction: it checks the revision, the audience, the text and the confirmations again, creates one message per person and channel, and marks the campaign approved. It reads the people of each channel once, and uses that same list to check the text and to create the messages.
 
 **Alternatives:** trust the review that the marketer saw; mark the campaign approved and let a background job create the messages; let only the unique constraint on `messages` stop a second approval.
 
@@ -128,7 +128,7 @@ The data can change after the review. Someone with a longer name may have joined
 
 ## 13. A brief becomes a draft in two model calls, with one second attempt each
 
-**Decision:** `internal/generate` asks the model for the audience first. It checks and saves the answer, and only then asks for the text for that audience. If an answer fails our checks, the model gets one more attempt with a list of what was wrong. An audience that is still invalid is not saved. Text that can be read but still has problems is saved, and can't be approved until the marketer has corrected them. A link that the brief doesn't have also costs the second attempt; if there is still one after that, the marketer has to confirm it. Nothing calls this package yet, because the HTTP API isn't built.
+**Decision:** `internal/generate` asks the model for the audience first. It checks and saves the answer, and only then asks for the text for that audience. If an answer fails our checks, the model gets one more attempt with a list of what was wrong. An audience that is still invalid is not saved. Text that can be read but still has problems is saved, and can't be approved until the marketer has corrected them. A link that the brief doesn't have also costs the second attempt; if there is still one after that, the marketer has to confirm it.
 
 **Alternatives:** one call for everything; as many attempts as it takes; correct a bad answer in our own code.
 
@@ -213,3 +213,13 @@ The backoff is 1 second after the first attempt and doubles up to 60 seconds. A 
 Our mock honours the key until it is restarted. For a provider that doesn't, the worker would have to end a message as `unknown` after the first unclear attempt, because a missing marketing message is better than a repeated one. That isn't built.
 
 **Cost:** we rely on a promise that we can't check from our side. Two things don't depend on it: an approval creates each message once, and a message belongs to one worker at a time.
+
+## 20. Other websites can't use the app through the browser
+
+**Decision:** every route goes through Go's `http.CrossOriginProtection`. It refuses a request that can change something if the browser says that it comes from another site. A request body also has to be sent as JSON, which a plain HTML form can't do. The page may load only our own files, runs no inline scripts and can't be put into a frame.
+
+**Alternatives:** a login; a secret token in each form; nothing, because the app listens on this computer only.
+
+**Why:** listening on `127.0.0.1` keeps other computers out, but not other websites. Any page that is open in the same browser can send requests to `localhost`, and could approve a campaign or start paid calls to Claude. Browsers say where a request comes from in `Sec-Fetch-Site` or `Origin`, and a page can't change that. There is no token to keep.
+
+**Cost:** it protects against websites, not against programs on this computer: a request without these headers, such as one from `curl`, is let through. A website that makes its own domain name point to `127.0.0.1` (DNS rebinding) would count as our own page. Only a list of allowed host names would stop that, and it isn't built.

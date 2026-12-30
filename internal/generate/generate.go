@@ -253,6 +253,7 @@ func (j *job) call(ctx context.Context, name string, ask func(previous string, e
 		took := time.Since(started)
 
 		var problems []string
+		var details []any
 		switch {
 		case j.emitErr != nil:
 			err = j.emitErr
@@ -267,13 +268,17 @@ func (j *job) call(ctx context.Context, name string, ask func(previous string, e
 		case errors.Is(err, llm.ErrCutOff):
 			err = cutOff
 		case err != nil:
+			// This one holds only a status and a type, which tell a wrong key from
+			// an outage. Any other error could quote the brief or the answer.
+			if errors.Is(err, llm.ErrUnavailable) {
+				details = []any{"cause", err.Error()}
+			}
 			err = unavailable
 		default:
 			problems, err = read(out, attempt == attempts-1)
 		}
-		// Not the errors themselves: they can quote the brief or the answer.
-		slog.InfoContext(ctx, "llm call", "campaign", j.campaign.ID, "call", name,
-			"result", result(problems, err), "duration", took)
+		slog.InfoContext(ctx, "llm call", append([]any{"campaign", j.campaign.ID, "call", name,
+			"result", result(problems, err), "duration", took}, details...)...)
 		if err != nil || len(problems) == 0 {
 			return err
 		}

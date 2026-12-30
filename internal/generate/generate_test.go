@@ -758,20 +758,23 @@ func TestCustomerDataStaysHere(t *testing.T) {
 }
 
 // A log line has nothing but these keys, so it can't hold a brief, an answer or
-// an error that quotes one.
+// an error that quotes one. Only the cause of an outage is text from a client.
 func TestLogs(t *testing.T) {
 	f := setup(t)
 	var log bytes.Buffer
 	defer slog.SetDefault(slog.Default())
 	slog.SetDefault(slog.New(slog.NewJSONHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug})))
 
-	first, second := f.create(brief), f.withAudience(both...)
+	first, second, third := f.create(brief), f.withAudience(both...), f.withAudience(both...)
 	f.mustRun(&script{t: t,
 		segments: []reply{{out: strings.ReplaceAll(goodSegment, "istanbul", "Atlantis")}, {out: goodSegment}},
 		messages: []reply{{out: badMessages}, {out: goodMessages, err: errors.New("secret " + brief)}}}, first, generate.All)
 	ctx, cancel := context.WithCancel(f.ctx)
 	f.ctx = ctx
 	f.run(&script{t: t, messages: []reply{{out: goodMessages, during: cancel}}}, second, generate.Messages)
+	f.ctx = context.Background()
+	wrongKey := fmt.Errorf("%w: HTTP 401, authentication_error", llm.ErrUnavailable)
+	f.mustRun(&script{t: t, messages: []reply{{err: wrongKey}}}, third, generate.Messages)
 
 	var got []string
 	decoder := json.NewDecoder(&log)
@@ -780,11 +783,15 @@ func TestLogs(t *testing.T) {
 		if err := decoder.Decode(&line); err != nil {
 			t.Fatal(err)
 		}
-		got = append(got, fmt.Sprint(line["campaign"], line["call"], line["result"]))
+		entry := fmt.Sprint(line["campaign"], line["call"], line["result"])
+		if cause, ok := line["cause"]; ok {
+			entry += fmt.Sprintf(" (%s)", cause)
+		}
+		got = append(got, entry)
 		if took, ok := line["duration"].(float64); !ok || took < 0 {
 			t.Errorf("duration is %v", line["duration"])
 		}
-		for _, key := range []string{"time", "level", "msg", "campaign", "call", "result", "duration"} {
+		for _, key := range []string{"time", "level", "msg", "campaign", "call", "result", "duration", "cause"} {
 			delete(line, key)
 		}
 		if len(line) > 0 {
@@ -795,6 +802,7 @@ func TestLogs(t *testing.T) {
 		first.ID + "segment" + "invalid_output", first.ID + "segment" + "ok",
 		first.ID + "messages" + "invalid_output", first.ID + "messages" + "unavailable",
 		second.ID + "messages" + "stopped",
+		third.ID + "messages" + "unavailable (" + wrongKey.Error() + ")",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("logged %q, want %q", got, want)
