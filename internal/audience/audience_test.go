@@ -12,6 +12,7 @@ import (
 
 	"campaigncomposer/internal/audience"
 	"campaigncomposer/internal/channel"
+	"campaigncomposer/internal/seed"
 	"campaigncomposer/internal/segment"
 	"campaigncomposer/internal/testdb"
 )
@@ -147,6 +148,34 @@ func TestAbandonedCart(t *testing.T) {
 	)
 	d.check(t, []ruleTest{{"abandoned cart", rule(segment.AbandonedCart{WithinDays: 30}),
 		[]string{"cart only", "bought before", "new cart since", "bought in the future"}}})
+}
+
+// The two ways to read "didn't buy", on the seeded customers. DECISIONS.md, entry 5,
+// has the numbers. The seed gives the same people whatever its now is, as long as
+// the rule has the same one.
+func TestTwoReadingsOfDidNotBuy(t *testing.T) {
+	ctx := context.Background()
+	pool := testdb.New(t)
+	if err := seed.Run(ctx, pool, now); err != nil {
+		t.Fatal(err)
+	}
+	istanbul := inCity("İstanbul").Conditions[0]
+	for _, tt := range []struct {
+		name string
+		rule segment.Rule
+		want audience.Counts
+	}{
+		{"nothing since the latest cart add", rule(istanbul, segment.AbandonedCart{WithinDays: 30}),
+			audience.Counts{Matching: 351, SMS: 233, Email: 287}},
+		{"nothing in the whole window", rule(istanbul,
+			segment.Event{Event: "cart_add", Did: true, WithinDays: 30},
+			segment.Event{Event: "purchase", Did: false, WithinDays: 30}),
+			audience.Counts{Matching: 206, SMS: 138, Email: 169}},
+	} {
+		if got, err := audience.Count(ctx, pool, tt.rule, now); err != nil || got != tt.want {
+			t.Errorf("%s: %+v, %v, want %+v", tt.name, got, err, tt.want)
+		}
+	}
 }
 
 func TestCountsAndAmounts(t *testing.T) {
