@@ -283,6 +283,9 @@ func either(a, b any) any {
 // is either part of the offer or part of an injected order.
 func TestCasesMatchTheirBriefs(t *testing.T) {
 	for _, c := range realCases(t).Cases {
+		if !c.IsCampaign {
+			continue // a question about an old campaign can name its discount
+		}
 		inBrief := promised(c.Brief)
 		var allowed []string
 		for _, item := range c.MustContain {
