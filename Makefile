@@ -1,8 +1,9 @@
 COMPOSE_TEST = docker compose -f compose.test.yaml
+COMPOSE_EVAL = EVAL_USER=$$(id -u):$$(id -g) docker compose -f compose.eval.yaml
 PKG ?= ./...
 RUN ?=
 
-.PHONY: up down test-go test-web
+.PHONY: up down test-go test-web eval
 
 up:
 	docker compose up -d --build --wait
@@ -18,3 +19,9 @@ test-go:
 # Type check, tests and a production build of the web app.
 test-web:
 	$(COMPOSE_TEST) run --rm --build --no-deps web-test
+
+# Asks the mock or, with a key and EVAL_CONFIRM=yes, Claude. The traps are for
+# Ctrl-C, which must not leave the containers behind either.
+eval:
+	@trap '$(COMPOSE_EVAL) down' EXIT; trap 'exit 130' INT TERM; \
+	$(COMPOSE_EVAL) run --rm --build eval

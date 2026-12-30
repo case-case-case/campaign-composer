@@ -180,17 +180,19 @@ func (j *job) run(ctx context.Context, id string, revision int, part string) err
 // segment generates and saves the audience.
 func (j *job) segment(ctx context.Context) error {
 	c := j.campaign
-	var s segmentAnswer
+	var s Segment
 	err := j.call(ctx, segmentCall, func(previous string, errs []string) ([]byte, error) {
 		return j.LLM.ProposeSegment(ctx, llm.SegmentRequest{Brief: c.Brief, Previous: previous, Errors: errs})
 	}, func(out []byte, _ bool) (problems []string, err error) {
-		s, problems, err = readSegment(out)
-		return problems, err
+		if s, problems = ReadSegment(out); len(problems) == 0 && !s.IsCampaign {
+			return nil, notACampaign
+		}
+		return problems, nil
 	})
 	if err != nil {
 		return err
 	}
-	if c, err = j.Campaigns.SaveSegment(ctx, c.ID, c.Revision, s.rule, s.unsupported, s.channels); err != nil {
+	if c, err = j.Campaigns.SaveSegment(ctx, c.ID, c.Revision, s.Rule, s.Unsupported, s.Channels); err != nil {
 		return expect(err)
 	}
 	j.campaign = c
@@ -220,7 +222,7 @@ func (j *job) messages(ctx context.Context) error {
 	}, func(out []byte, last bool) (problems []string, err error) {
 		// The last answer is saved with its problems. The review shows them, and
 		// they block the approval until the marketer has corrected the text.
-		if d, problems = readDraft(out, c.Channels); len(problems) > 0 || last {
+		if d, problems = ReadDraft(out, c.Channels); len(problems) > 0 || last {
 			return problems, nil
 		}
 		return j.check(ctx, d)

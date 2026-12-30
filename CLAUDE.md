@@ -5,6 +5,7 @@
 - `make up` / `make down`: start and stop the app (`PORT` changes the host port, default 8080)
 - `make test-go`: all Go tests in Docker; narrow with `PKG=./internal/db RUN=TestName`
 - `make test-web`: type check, tests and production build of the web app in Docker
+- `make eval`: measures how well the model reads the briefs in `evals/cases.json`. Without a key it asks the mock; with one it only prints how many calls it would make, unless `EVAL_CONFIRM=yes`
 - `go vet ./...`: quick local check
 - `npm run dev` in `web/`, after `npm ci`: the web app with live reload, for the app on port 8080 (needs Node 24)
 - `go test ./internal/llm -run TestRequests -update`: writes the requests in `testdata` again after a change to a prompt or schema
@@ -12,6 +13,8 @@
 ## Layout
 
 - `cmd/api`: HTTP server for the API and the web app; `cmd/setup`: runs the migrations, seeds an empty database and exits; `cmd/mockprovider`: fake SMS and email service on :8081; `cmd/worker`: sends on both channels, two copies in Compose, health and metrics on :9090
+- `cmd/eval`, `internal/eval`: the evals: cases, the customers they need, runs through `internal/generate`, scores by selected people, report
+- `evals/`: the cases, how a person checks them, and the results. Only the person who has checked every expected answer sets `checked_by_person`
 - `internal/db`: pool, migrations, the `Querier` interface
 - `internal/httpapi`: routes, request bodies by exact names, error answers, server-sent events, protection against other websites (known hosts, no cross-site writes), request log, files of the web app
 - `internal/channel`: channel names

@@ -237,3 +237,13 @@ That alone isn't enough. A website can make its own domain name point to `127.0.
 **Why:** a campaign changes about 80 times a second on each channel, so notifications would have to be collected into one update a second anyway. They would also need a connection that is always open, and a full count after each reconnect, because notifications are lost while nobody listens. With complete totals there is nothing to catch up on: someone who was away for ten seconds misses the steps in between, and the next event has everything. The browser never sends anything on this connection, so WebSockets would add nothing.
 
 **Cost:** a change shows up to a second late. Every second, each watched campaign costs one query that reads all of its messages. The totals say how many, not who, so the page has to load the recipient list separately. With several copies of the api, each one would make its own queries.
+
+## 22. Evals compare people, not JSON
+
+**Decision:** an eval sends each brief through the same code as the app, and compares the people whom the rule selects with those of an expected rule. It counts how often they are exactly the same, and gives the average precision and recall. The model's own first answer and the result after our second attempt are reported apart. A failed call counts as not right.
+
+**Alternatives:** compare the rules as JSON; let another model grade the answers.
+
+**Why:** two rules can look different and select the same people, such as "bought" and "bought at least once". And one wrong number can look like a small mistake and reach thousands of people. Who gets a message is what matters. The seed has events for 90 days only, so the eval adds people around every longer period of its cases. Without them, an answer with 90 days instead of 365 would look right.
+
+**Cost:** a mistake that changes nothing for these fake customers isn't seen. Texts are only checked for limits, links, the offer and injected orders, not for their tone. The expected answers were drafted by an AI, and every report says so until a person has checked them. So far only the mock has been run, which says nothing about Claude.

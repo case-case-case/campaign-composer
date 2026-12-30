@@ -3,6 +3,7 @@
 .superpowers
 ai-sessions
 docs
+evals
 web/node_modules
 web/dist/*
 !web/dist/.gitkeep

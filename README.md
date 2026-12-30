@@ -107,6 +107,22 @@ make test-web
 
 The tests of the web app use a simulated browser and stand in for the server.
 
+## Evals
+
+The tests check our code. The evals measure the model: 28 Turkish briefs, each with the audience, channels and offer that we expect, among them ambiguous ones and 4 injection attempts. An audience is compared by the people it selects.
+
+```sh
+make eval
+```
+
+What has been measured so far:
+
+- **Claude: nothing.** No eval has been run with it, so we have no number for how well it reads briefs.
+- **The mock:** `evals/results/2026-12-30-mock.json`. It only shows that the eval itself runs, and says nothing about Claude.
+- **The expected answers** were drafted by an AI and not yet checked by a person.
+
+With a key, `make eval` prints how many calls it would make to which model, and stops. `make eval EVAL_CONFIRM=yes` makes them, and they cost money. `evals/README.md` explains the scores and how to check the expected answers.
+
 ## Layout
 
 The api and the workers are Go programs backed by one PostgreSQL database. The web app in `web/` is Vue with TypeScript; the image builds it, and the api serves it. A one-off `setup` container runs the migrations and seeds an empty database before they start. The full design is in `docs/superpowers/specs/`, and the reasons for the main choices are in `DECISIONS.md`.

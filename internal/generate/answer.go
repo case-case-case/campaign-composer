@@ -27,33 +27,36 @@ var channelOf = map[string]channel.Channel{
 	"sms_body": channel.SMS, "email_subject": channel.Email, "email_body": channel.Email,
 }
 
-type segmentAnswer struct {
-	rule        segment.Rule
-	unsupported []string
-	channels    []channel.Channel
+// Segment is a segment answer without problems. If it isn't a campaign, the rest
+// is empty.
+type Segment struct {
+	IsCampaign  bool
+	Rule        segment.Rule
+	Unsupported []string
+	Channels    []channel.Channel
 }
 
-// readSegment reads a segment answer. It only returns an answer that has no
-// problems, and never takes a missing or doubtful rule for one without
-// conditions, which would be everyone.
-func readSegment(out []byte) (segmentAnswer, []string, error) {
+// ReadSegment reads a segment answer, for a campaign or an eval. It only returns
+// an answer that has no problems, and never takes a missing or doubtful rule for
+// one without conditions, which would be everyone.
+func ReadSegment(out []byte) (Segment, []string) {
 	object, problems := readObject(out, "is_campaign", "conditions", "unsupported", "channels")
 	add := func(format string, args ...any) { problems = append(problems, fmt.Sprintf(format, args...)) }
 
 	if raw, ok := object["is_campaign"]; ok {
 		switch string(raw) {
 		case "false":
-			return segmentAnswer{}, nil, notACampaign
+			return Segment{}, nil
 		case "true":
 		default:
 			add("is_campaign: must be true or false")
 		}
 	}
 
-	var a segmentAnswer
+	a := Segment{IsCampaign: true}
 	if raw, ok := object["conditions"]; ok {
 		var err error
-		if a.rule, err = segment.ParseRule(slices.Concat([]byte(`{"conditions":`), raw, []byte(`}`))); err != nil {
+		if a.Rule, err = segment.ParseRule(slices.Concat([]byte(`{"conditions":`), raw, []byte(`}`))); err != nil {
 			problems = append(problems, strings.Split(err.Error(), "\n")...)
 		}
 	}
@@ -67,10 +70,10 @@ func readSegment(out []byte) (segmentAnswer, []string, error) {
 		if n := utf8.RuneCountInString(part); n > llm.MaxUnsupportedLength {
 			add("unsupported: at most %d characters are allowed in one part, got %d", llm.MaxUnsupportedLength, n)
 		}
-		a.unsupported = append(a.unsupported, part)
+		a.Unsupported = append(a.Unsupported, part)
 	}
 	// Dropping some would hide them from the marketer.
-	if n := len(a.unsupported); n > llm.MaxUnsupported {
+	if n := len(a.Unsupported); n > llm.MaxUnsupported {
 		add("unsupported: at most %d parts are allowed, got %d", llm.MaxUnsupported, n)
 	}
 
@@ -81,22 +84,23 @@ func readSegment(out []byte) (segmentAnswer, []string, error) {
 		switch {
 		case !slices.Contains(channel.All, ch):
 			add("channels: %s is not a channel", strictjson.Quote(name))
-		case slices.Contains(a.channels, ch):
+		case slices.Contains(a.Channels, ch):
 			add("channels: %s appears more than once", strictjson.Quote(name))
 		}
-		a.channels = append(a.channels, ch)
+		a.Channels = append(a.Channels, ch)
 	}
-	if len(a.channels) == 0 {
-		a.channels = channel.All
+	if len(a.Channels) == 0 {
+		a.Channels = channel.All
 	}
 	if len(problems) > 0 {
-		return segmentAnswer{}, problems, nil
+		return Segment{}, problems
 	}
-	return a, nil, nil
+	return a, nil
 }
 
-// readDraft reads a messages answer. Text for a channel that is off is dropped.
-func readDraft(out []byte, channels []channel.Channel) (content.Draft, []string) {
+// ReadDraft reads a messages answer, for a campaign or an eval. Text for a
+// channel that is off is dropped.
+func ReadDraft(out []byte, channels []channel.Channel) (content.Draft, []string) {
 	object, problems := readObject(out, "sms_body", "email_subject", "email_body")
 	text := func(name string) string {
 		raw, ok := object[name]

@@ -1,0 +1,37 @@
+# Separate project name, so an eval never touches the containers of the app or of
+# the tests. Start it with "make eval", which removes everything afterwards.
+name: campaign-composer-eval
+
+services:
+  eval-db:
+    image: postgres:17-alpine
+    command: postgres -c fsync=off
+    environment:
+      POSTGRES_PASSWORD: eval
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      # Over TCP: the temporary server used during initialisation listens on the socket only.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
+
+  eval:
+    image: campaign-composer-eval
+    build: .
+    command: ["/app/eval"]
+    # The user who runs make, so that the result file belongs to them.
+    user: ${EVAL_USER:-nobody}
+    environment:
+      DATABASE_URL: postgres://postgres:eval@eval-db:5432/postgres?sslmode=disable
+      # The same two settings as in the app. Without a key, the mock is asked.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-}
+      # Only "yes" lets a model that costs money be asked.
+      EVAL_CONFIRM: ${EVAL_CONFIRM:-}
+    volumes:
+      - ./evals:/evals
+    depends_on:
+      eval-db:
+        condition: service_healthy
