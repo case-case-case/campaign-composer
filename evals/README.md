@@ -59,7 +59,7 @@ Each brief goes through the same code as in the app. Claude gets every brief thr
 ## What it doesn't measure
 
 - Tone, spelling and whether a text is any good. A person has to read the texts in the result file.
-- Whether a slogan stays as it is, unless `must_contain` has all of it. In the first run with Claude, 4 texts counted as right although they had turned the "sen" of a slogan into "siz".
+- Whether a slogan stays as it is, unless `must_contain` has all of it. In the first run with Claude, 5 texts counted as right although they had turned the "sen" of a slogan into "siz".
 - Invented prices, dates or gifts. Only percentages, links and `must_contain` are checked.
 - Every way to word an offer. Offers are recognised by their words, so an unusual wording can pass.
 - Every way that marketers write. 41 briefs are a sample, and 6 injection attempts prove no protection.

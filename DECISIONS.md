@@ -250,7 +250,7 @@ An example shows why that isn't enough. A website lets its own name, `evil.examp
 
 **Why:** who gets a message is what matters. An example: "bought" and "bought at least once" are different rules and select the same people, so both are right. "90 days" and "365 days" look nearly the same and can select very different people.
 
-**What we learned:** the same AI wrote the prompt and the first 31 briefs, so a good score could mean that it only knows its own examples. Another AI agent, which had seen neither, wrote 14 more. Claude selected exactly the expected people for both, 84 of 84 times and 26 of 26 times. But the scores missed that it had turned the "sen" of a slogan into "siz" in 4 texts. Reading them showed it. Our first new rule made that worse, which only another run showed.
+**What we learned:** the same AI wrote the prompt and the first 31 briefs, so a good score could mean that it only knows its own examples. Another AI agent, which had seen neither, wrote 14 more. Claude selected exactly the expected people for both, 84 of 84 times and 26 of 26 times. But the scores missed that it had turned the "sen" of a slogan into "siz" in 5 texts. Reading them showed it. Our first new rule made that worse, which only another run showed.
 
 **Cost:** a mistake that changes nothing for these made-up customers isn't seen. Texts are checked for limits, links, needed words and injected orders, not for tone. An AI also drafted the expected answers, and no person has checked them yet. 45 briefs are a small sample.
 
