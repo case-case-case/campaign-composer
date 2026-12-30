@@ -73,7 +73,10 @@ const writesText = computed(() => running.value && generator.step.value === 'tex
 async function load() {
   void loadMeta()
   await draft.load()
-  if (takeCreated(props.id) && campaign.value && !campaign.value.rule) void generate('all')
+  if (takeCreated(props.id) && campaign.value && !campaign.value.rule) {
+    mayMove()
+    void generate('all')
+  }
 }
 onMounted(load)
 
@@ -108,35 +111,38 @@ watch([loadError, () => campaign.value?.brief], ([error]) => {
 
 /* Generating ----------------------------------------------------------------- */
 
+/** The conditions as they matter for a text. The order of the cities doesn't. */
+const conditions = () =>
+  canonical(form.rule?.conditions.map((c) => (c.kind === 'city' ? { ...c, values: c.values.toSorted() } : c)) ?? null)
+
 /** The conditions for which the text was last written or edited. */
 const writtenFor = ref('')
-const noteAudience = () => (writtenFor.value = canonical(form.rule))
+const noteAudience = () => (writtenFor.value = conditions())
 watch(textFields.map((field) => () => form[field]), noteAudience)
-const outdated = computed(() => hasText.value && !running.value && writtenFor.value !== canonical(form.rule))
+const outdated = computed(() => hasText.value && !running.value && writtenFor.value !== conditions())
 
 async function generate(what: Scope) {
   if (await generator.start(what)) noteAudience() // also if it is the same text again
 }
 
 // The text appears below what the marketer is looking at. Whoever has scrolled or
-// has gone to something else since the start isn't taken away from there. The
-// position of the page doesn't tell: the browser moves it too when the page gets
-// shorter or longer. The button that only writes the text anew is there already.
+// has gone to something else since pressing the button isn't taken away from
+// there. The button that only writes the text anew is there already.
 const messages = useTemplateRef('messages')
-let mayMove = false
-let focus: Element | null = null // at the start
-watch(running, (now) => {
-  mayMove = now && generator.part.value === 'all'
-  focus = document.activeElement
-}, { flush: 'post' })
+let before: { y: number; focus: Element | null } | null = null // null: stay here
+const mayMove = () => void (before = { y: window.scrollY, focus: document.activeElement })
+const stay = () => void (before = null)
 watch(writesText, (now) => {
-  if (!now || !mayMove) return
-  if (document.activeElement !== focus && document.activeElement !== document.body) return
+  if (!now || !before || generator.part.value !== 'all') return
+  // A new brief can make the page so short that the browser itself goes to the top.
+  if (window.scrollY !== before.y && window.scrollY > 0) return
+  if (document.activeElement !== before.focus && document.activeElement !== document.body) return
   const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
   messages.value?.scrollIntoView({ block: 'start', behavior: still ? 'instant' : 'smooth' })
 }, { flush: 'post' })
 
-const stay = () => void (mayMove = false)
+// After such a short page the position doesn't show any more that somebody has
+// scrolled, but these do. A scrollbar may cause none of them, hence the position.
 const signs = ['wheel', 'touchmove', 'keydown', 'pointerdown']
 onMounted(() => signs.forEach((sign) => window.addEventListener(sign, stay, { passive: true })))
 onBeforeUnmount(() => signs.forEach((sign) => window.removeEventListener(sign, stay)))
@@ -151,12 +157,16 @@ async function submitBrief() {
       words: 'Şimdiki hedef kitle, koşullarda yaptığınız değişiklikler ve mesaj metinleri silinir. Hedef kitle yeni isteğe göre belirlenir, metinler yeniden yazılır.',
       confirm: 'Uygula ve oluştur',
     }))) return
+    mayMove()
     if (!(await applyBrief())) return
-  } else if (audience && (draft.edited.audience || (draft.edited.text && hasText.value)) && !(await asked.ask({
-    title: 'Hepsi yeniden oluşturulsun mu?',
-    words: 'Hedef kitle yeniden belirlenir, mesaj metinleri baştan yazılır. Elle yaptığınız değişiklikler kaybolur.',
-    confirm: 'Yeniden oluştur',
-  }))) return
+  } else {
+    if (audience && (draft.edited.audience || (draft.edited.text && hasText.value)) && !(await asked.ask({
+      title: 'Hepsi yeniden oluşturulsun mu?',
+      words: 'Hedef kitle yeniden belirlenir, mesaj metinleri baştan yazılır. Elle yaptığınız değişiklikler kaybolur.',
+      confirm: 'Yeniden oluştur',
+    }))) return
+    mayMove()
+  }
   await generate('all')
 }
 
@@ -274,16 +284,16 @@ const { saving: savesFirst } = useLeaving(asked, unsaved, saveBeforeLeaving, dra
           <div class="row__write stack">
             <h2 ref="messages">Mesajlar</h2>
             <p v-if="!hasText && !running" class="note">
-              Bu hedef kitle için henüz mesaj metni yok. Yeniden yazdırabilir ya da aşağıya kendiniz yazabilirsiniz.
+              Bu hedef kitle için henüz mesaj metni yok. Yeniden yazılmasını isteyebilir ya da aşağıya kendiniz yazabilirsiniz.
             </p>
             <p v-if="outdated" class="note">
-              Bu metin önceki hedef kitleye göre yazıldı. Yeniden okuyun ya da yeniden yazdırın.
+              Bu metin önceki hedef kitleye göre yazıldı. Yeniden okuyun ya da yeniden yazın.
             </p>
             <p class="quiet">
               Metinde <code v-pre>{{first_name}}</code> yerine alıcının adı, <code v-pre>{{city}}</code> yerine şehri gelir.
             </p>
             <button type="button" class="button button--second" :aria-disabled="locked || undefined" @click="rewrite">
-              Metinleri yeniden yazdır
+              Metinleri yeniden yaz
             </button>
           </div>
           <div class="row__result stack">

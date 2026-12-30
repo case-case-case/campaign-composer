@@ -28,14 +28,15 @@ function asksBeforeReload(): boolean {
 }
 
 describe('ComposerPage', () => {
-  it('offers "Metinleri yeniden yazdır" for an audience without text, and no spinner', async () => {
+  it('offers "Metinleri yeniden yaz" for an audience without text, and no spinner', async () => {
     const api = fakeApi(withoutText())
     const stream = openStream()
     api.once('GENERATE', stream.reply)
     const { page } = await openApp(path)
     expect(page.find('[aria-busy="true"]').exists()).toBe(false)
     expect(page.text()).toContain('Şehir: İstanbul')
-    await button(page, 'Metinleri yeniden yazdır').trigger('click')
+    expect(button(page, 'Metinleri').text()).toBe('Metinleri yeniden yaz')
+    await button(page, 'Metinleri yeniden yaz').trigger('click')
     await flushPromises()
     expect(api.sent('GENERATE')[0]?.body).toEqual({ revision: 2, part: 'messages' })
   })
@@ -45,13 +46,13 @@ describe('ComposerPage', () => {
     api.once('GENERATE', openStream().reply)
     const { page } = await openApp(path)
     await page.get(sms).setValue('elle yazılmış')
-    await button(page, 'Metinleri yeniden yazdır').trigger('click')
+    await button(page, 'Metinleri yeniden yaz').trigger('click')
     await flushPromises()
     expect(api.sent('GENERATE')).toHaveLength(0)
     await button(page, 'Vazgeç').trigger('click')
     expect(page.get<HTMLTextAreaElement>(sms).element.value).toBe('elle yazılmış')
 
-    await button(page, 'Metinleri yeniden yazdır').trigger('click')
+    await button(page, 'Metinleri yeniden yaz').trigger('click')
     await flushPromises()
     await button(page, 'Metinleri değiştir').trigger('click')
     await flushPromises()
@@ -62,7 +63,7 @@ describe('ComposerPage', () => {
     const api = fakeApi(withoutText())
     const { page } = await openApp(path)
     await page.get('#email_body').setValue('elle yazılmış')
-    await button(page, 'Metinleri yeniden yazdır').trigger('click')
+    await button(page, 'Metinleri yeniden yaz').trigger('click')
     await flushPromises()
     expect(isOpen(page, 'Metinler değiştirilsin mi?')).toBe(true)
     expect(api.sent('GENERATE')).toHaveLength(0)
@@ -87,7 +88,7 @@ describe('ComposerPage', () => {
     api.once('GENERATE', first.reply)
     api.once('GENERATE', second.reply)
     const { page } = await openApp(path)
-    await button(page, 'Metinleri yeniden yazdır').trigger('click')
+    await button(page, 'Metinleri yeniden yaz').trigger('click')
     await flushPromises()
     Object.assign(api.state, finished())
     first.send('content_final', { revision: 3 })
@@ -99,7 +100,7 @@ describe('ComposerPage', () => {
     await page.get(sms).setValue('bu sekmede')
     await page.get(approve).trigger('click') // saves, and finds the conflict
     await flushPromises()
-    await button(page, 'Metinleri yeniden yazdır').trigger('click')
+    await button(page, 'Metinleri yeniden yaz').trigger('click')
     await flushPromises()
     expect(isOpen(page, 'Metinler değiştirilsin mi?')).toBe(true)
     expect(api.sent('GENERATE')).toHaveLength(1)
@@ -111,13 +112,13 @@ describe('ComposerPage', () => {
     api.once('GENERATE', first.reply)
     api.once('GENERATE', second.reply)
     const { page } = await openApp(path)
-    await button(page, 'Metinleri yeniden yazdır').trigger('click')
+    await button(page, 'Metinleri yeniden yaz').trigger('click')
     await flushPromises()
     Object.assign(api.state, finished())
     first.send('content_final', { revision: 3 })
     first.end()
     await flushPromises()
-    await button(page, 'Metinleri yeniden yazdır').trigger('click')
+    await button(page, 'Metinleri yeniden yaz').trigger('click')
     await flushPromises()
     expect(api.sent('GENERATE')).toHaveLength(2)
   })
@@ -174,7 +175,7 @@ describe('ComposerPage', () => {
     const stream = openStream()
     api.once('GENERATE', stream.reply)
     const { page } = await openApp(path)
-    await button(page, 'Metinleri yeniden yazdır').trigger('click')
+    await button(page, 'Metinleri yeniden yaz').trigger('click')
     await flushPromises()
     stream.send('error', { code: 'unavailable', message: 'Yapay zekâya şu anda ulaşılamıyor.' })
     stream.end()
@@ -192,7 +193,7 @@ describe('ComposerPage', () => {
     const { page } = await openApp(path)
     const places = page.findAll('main [role=status].sr-only').map((p) => p.element)
     expect(places.length).toBeGreaterThan(0)
-    await button(page, 'Metinleri yeniden yazdır').trigger('click')
+    await button(page, 'Metinleri yeniden yaz').trigger('click')
     await flushPromises()
     expect(places.some((p) => p.isConnected && p.textContent === 'Mesajlar yazılıyor')).toBe(true)
     stream.send('error', { code: 'refused', message: 'Yapay zekâ kabul etmedi.' })
@@ -217,7 +218,7 @@ describe('ComposerPage', () => {
     const api = fakeApi(withoutText())
     api.once('GENERATE', openStream().reply)
     const { page, router } = await openApp(path)
-    await button(page, 'Metinleri yeniden yazdır').trigger('click')
+    await button(page, 'Metinleri yeniden yaz').trigger('click')
     await flushPromises()
     await router.push('/')
     expect(api.sent('GENERATE')[0]?.signal?.aborted).toBe(true)
@@ -296,7 +297,7 @@ describe('ComposerPage', () => {
     const stream = openStream()
     api.once('GENERATE', stream.reply)
     const { page } = await openApp(path)
-    await button(page, 'Metinleri yeniden yazdır').trigger('click')
+    await button(page, 'Metinleri yeniden yaz').trigger('click')
     await flushPromises()
     api.once('GET', noConnection)
     stream.send('content_final', { revision: 3 })
@@ -322,9 +323,14 @@ describe('when the writing starts', () => {
     const { page } = await openApp(path)
     const scroll = vi.spyOn(Element.prototype, 'scrollIntoView')
     page.get<HTMLElement>(generate).element.focus()
+    await page.get(generate).trigger('pointerdown')
     await page.get(generate).trigger('click')
     await flushPromises()
-    if (start.campaign.rule) await page.findAll('dialog button').find((b) => b.text() === 'Yeniden oluştur')!.trigger('click')
+    if (start.campaign.rule) {
+      const confirm = page.findAll('dialog button').find((b) => b.text() === 'Yeniden oluştur')!
+      await confirm.trigger('pointerdown')
+      await confirm.trigger('click')
+    }
     await flushPromises()
     expect(api.sent('GENERATE')).toHaveLength(1)
     Object.assign(api.state, withoutText()) // the audience is saved
@@ -334,7 +340,7 @@ describe('when the writing starts', () => {
     meanwhile(page)
     stream.send('audience', { matching: 30, sms: 20, email: 10 })
     await flushPromises()
-    return { page, stream, scroll }
+    return { api, page, stream, scroll }
   }
 
   it('brings the messages into view, once', async () => {
@@ -347,10 +353,33 @@ describe('when the writing starts', () => {
     expect(scroll).toHaveBeenCalledTimes(1)
   })
 
+  it('does it for a campaign that was just created too', async () => {
+    const api = fakeApi(onlyBrief())
+    const stream = openStream()
+    api.once('GENERATE', stream.reply)
+    const { page } = await openApp('/')
+    await button(page, 'Yeni kampanya').trigger('click')
+    await page.get(brief).setValue('Yeni istek')
+    page.get<HTMLElement>(generate).element.focus()
+    await page.get(generate).trigger('click')
+    await flushPromises()
+    await flushPromises()
+    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView')
+    stream.send('segment', { revision: 2, description: ['Şehir: Ankara'], unsupported: [], channels: ['sms', 'email'] })
+    stream.send('audience', { matching: 30, sms: 20, email: 10 })
+    await flushPromises()
+    expect(scroll.mock.contexts).toEqual([heading(page)])
+  })
+
   it('does it without an animation for those who want none', async () => {
     vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(prefers-reduced-motion: reduce)' }))
     const { scroll } = await write()
     expect(scroll).toHaveBeenCalledWith({ block: 'start', behavior: 'instant' })
+  })
+
+  it('leaves the page where it is if it was scrolled, with whatever', async () => {
+    const { scroll } = await write(onlyBrief(), () => vi.stubGlobal('scrollY', 40))
+    expect(scroll).not.toHaveBeenCalled()
   })
 
   it.each(['wheel', 'touchmove', 'keydown', 'pointerdown'])('leaves the page where it is after a %s of the marketer', async (type) => {
@@ -358,12 +387,48 @@ describe('when the writing starts', () => {
     expect(scroll).not.toHaveBeenCalled()
   })
 
-  it('does not take it for scrolling when the browser moves a page that gets shorter or longer', async () => {
-    const { scroll } = await write(onlyBrief(), () => {
-      vi.stubGlobal('scrollY', 40)
-      window.dispatchEvent(new Event('scroll'))
+  /** Applies a new brief, which takes a while, and generates. */
+  async function writeForNewBrief(meanwhile: (page: VueWrapper) => void) {
+    const api = fakeApi(finished())
+    const [slow, stream] = [later(), openStream()]
+    api.once('PATCH', slow.reply)
+    api.once('GENERATE', stream.reply)
+    const { page } = await openApp(path)
+    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView')
+    vi.stubGlobal('scrollY', 60)
+    await page.get(brief).setValue('Yeni istek')
+    await page.get(generate).trigger('click')
+    await flushPromises()
+    await button(page, 'Uygula ve oluştur').trigger('pointerdown')
+    await button(page, 'Uygula ve oluştur').trigger('click')
+    await flushPromises()
+    meanwhile(page)
+    Object.assign(api.state, onlyBrief())
+    Object.assign(api.state.campaign, { brief: 'Yeni istek', revision: 4 })
+    slow.answer(json(api.state))
+    await flushPromises()
+    expect(api.sent('GENERATE')).toHaveLength(1)
+    stream.send('segment', { revision: 5, description: ['Şehir: Ankara'], unsupported: [], channels: ['sms', 'email'] })
+    stream.send('audience', { matching: 30, sms: 20, email: 10 })
+    await flushPromises()
+    return { page, scroll }
+  }
+
+  it('goes there for a new brief, also if the page got so short that the browser went to its top', async () => {
+    const { page, scroll } = await writeForNewBrief(() => vi.stubGlobal('scrollY', 0))
+    expect(scroll.mock.contexts).toEqual([heading(page)])
+  })
+
+  it('leaves the page where it is if it was scrolled while the brief was being saved', async () => {
+    const moved = await writeForNewBrief(() => vi.stubGlobal('scrollY', 90))
+    expect(moved.scroll).not.toHaveBeenCalled()
+    moved.page.unmount()
+
+    const undone = await writeForNewBrief((page) => {
+      page.get('main').element.dispatchEvent(new Event('wheel', { bubbles: true }))
+      vi.stubGlobal('scrollY', 0) // the browser, because the page got short
     })
-    expect(scroll).toHaveBeenCalledTimes(1)
+    expect(undone.scroll).not.toHaveBeenCalled()
   })
 
   it('leaves the page where it is if the marketer has gone to something else', async () => {
@@ -398,20 +463,22 @@ describe('when the writing starts', () => {
     expect(heading(page).closest('.row')!.textContent).toContain('Yapay zekâya şu anda ulaşılamıyor.')
   })
 
-  it('stays at the button for new messages, which is there already', async () => {
-    const api = fakeApi(withoutText())
-    api.once('GENERATE', openStream().reply)
-    const { page } = await openApp(path)
-    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView')
-    await button(page, 'Metinleri yeniden yazdır').trigger('click')
+  it('stays at the button that only writes the text anew, which is there already', async () => {
+    const { api, page, stream, scroll } = await write()
+    stream.send('error', { code: 'unavailable', message: 'Yapay zekâya şu anda ulaşılamıyor.' })
+    stream.end()
     await flushPromises()
-    expect(api.sent('GENERATE')).toHaveLength(1)
-    expect(scroll).not.toHaveBeenCalled()
+    expect(scroll).toHaveBeenCalledTimes(1)
+    api.once('GENERATE', openStream().reply)
+    await button(page, 'Metinleri yeniden yaz').trigger('click') // without a mouse or a key, as by a screen reader
+    await flushPromises()
+    expect(api.sent('GENERATE')).toHaveLength(2)
+    expect(scroll).toHaveBeenCalledTimes(1)
   })
 })
 
 describe('a text that was written for another audience', () => {
-  const words = 'Bu metin önceki hedef kitleye göre yazıldı. Yeniden okuyun ya da yeniden yazdırın.'
+  const words = 'Bu metin önceki hedef kitleye göre yazıldı. Yeniden okuyun ya da yeniden yazın.'
 
   it('is marked after a condition was removed, and doesn\'t block the approval', async () => {
     fakeApi(finished())
@@ -432,6 +499,21 @@ describe('a text that was written for another audience', () => {
     expect(page.text()).not.toContain(words)
   })
 
+  it('is not any more once the same cities are ticked, in whatever order', async () => {
+    const start = finished()
+    start.campaign.rule = { conditions: [{ kind: 'city', op: 'in', values: ['İstanbul', 'Ankara'] }] }
+    fakeApi(start)
+    const { page } = await openApp(path)
+    await button(page, 'Değiştir').trigger('click')
+    const istanbul = page.get('.cities input')
+    await istanbul.setValue(false)
+    expect(page.text()).toContain(words)
+    await istanbul.setValue(true) // it is the last one now
+    expect(page.text()).not.toContain(words)
+    await page.findAll('.cities input')[2]!.setValue(true)
+    expect(page.text()).toContain(words)
+  })
+
   it('is not any more once one of the texts was edited, until the next change', async () => {
     fakeApi(finished())
     const { page } = await openApp(path)
@@ -450,7 +532,7 @@ describe('a text that was written for another audience', () => {
     api.once('GENERATE', stream.reply)
     const { page } = await openApp(path)
     await button(page, 'Kaldır').trigger('click')
-    await button(page, 'Metinleri yeniden yazdır').trigger('click')
+    await button(page, 'Metinleri yeniden yaz').trigger('click')
     await flushPromises()
     await button(page, 'Metinleri değiştir').trigger('click')
     await flushPromises()
@@ -468,7 +550,7 @@ describe('a text that was written for another audience', () => {
     api.once('GENERATE', () => apiError(500, 'internal', 'Beklenmeyen bir sorun oluştu.'))
     const { page } = await openApp(path)
     await button(page, 'Kaldır').trigger('click')
-    await button(page, 'Metinleri yeniden yazdır').trigger('click')
+    await button(page, 'Metinleri yeniden yaz').trigger('click')
     await flushPromises()
     await button(page, 'Metinleri değiştir').trigger('click')
     await flushPromises()
@@ -540,7 +622,7 @@ describe('leaving the page', () => {
     await leaving
 
     api.once('GENERATE', openStream().reply)
-    await button(page, 'Metinleri yeniden yazdır').trigger('click')
+    await button(page, 'Metinleri yeniden yaz').trigger('click')
     await flushPromises()
     leaving = router.push('/')
     await flushPromises()
@@ -820,6 +902,7 @@ describe('an older notice, when the campaign is approved', () => {
     await saveNothingNew(page)
     expectOnlyTheText(page, ['benim metnim'])
     expect(page.text()).not.toContain('başka bir yerde')
+    expect(page.text()).not.toContain('onayladınız') // it could be somebody else's too
   })
 
   it('has nothing to show if the marketer has put the text back before', async () => {

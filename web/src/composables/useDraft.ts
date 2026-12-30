@@ -49,8 +49,11 @@ const notices = {
   /** Our own brief, after we had given up on it. */
   lateBrief: { message: 'Önceki isteğiniz geç de olsa uygulandı', details: 'Eski hedef kitle ve metinler onunla birlikte silindi.' },
   approved: { message: 'Kampanya başka bir yerde onaylandı', details: frozen },
+  /** Only after an answer to our own approval. */
   ownApproval: { message: 'Kampanyayı onayladınız', details: frozen },
-  /** Perhaps our own approval, after we had given up on it, and something was typed since. */
+  /** An approval of ours got no answer, so this can be ours or somebody else's. */
+  anApproval: { message: 'Kampanya onaylandı', details: frozen },
+  /** The same, and something was typed since. */
   lateApproval: { message: 'Kampanya siz yazarken onaylandı', details: frozen },
 }
 
@@ -194,7 +197,7 @@ export function useDraft(id: string) {
       ...(['brief', ...textFields] as const).filter(isLost).map((field) => ({ field, text: known.typed[field] })),
     ]
     if (approved) {
-      const notice = !approvalSent ? 'approved' : found.lost.length > 0 ? 'lateApproval' : 'ownApproval'
+      const notice = !approvalSent ? 'approved' : found.lost.length > 0 ? 'lateApproval' : 'anApproval'
       freeze(notice, texts, (['rule', 'channels'] as const).filter(isLost))
     } else if (found.lost.length > 0 || found.theirs.length > 0 || unannounced) {
       const notice = found.theirs.length === 0 && lateBrief ? 'lateBrief' : 'changed'
@@ -213,7 +216,7 @@ export function useDraft(id: string) {
    * The campaign is approved, so an older notice about the draft isn't true any
    * more. Only texts are left of it, and only those that weren't approved.
    */
-  function freeze(notice: 'approved' | 'ownApproval' | 'lateApproval', typed: Conflict['texts'], parts: Conflict['parts']) {
+  function freeze(notice: 'approved' | 'ownApproval' | 'anApproval' | 'lateApproval', typed: Conflict['texts'], parts: Conflict['parts']) {
     const approved = formOf(campaign.value!)
     const texts = typed.filter(({ field, text }) => !same(text, approved[field]))
     conflict.value = texts.length + parts.length > 0 ? { ...notices[notice], changed: [], texts, parts } : null

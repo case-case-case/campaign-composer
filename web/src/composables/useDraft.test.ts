@@ -638,11 +638,22 @@ describe('an older notice, when the campaign is approved', () => {
     })
   })
 
-  it('by us, and only the answer is lost: does not say that somebody was typing', async () => {
+  it('by us, and only the answer is lost: says that it is approved, and not by whom', async () => {
     const { api, draft } = await withNotice()
     api.once('APPROVE', api.answerLost)
     await draft.approve([])
-    expect(draft.conflict.value).toMatchObject({ message: 'Kampanyayı onayladınız', details: frozen, texts: [{ text: 'benim' }] })
+    expect(draft.conflict.value).toMatchObject({ message: 'Kampanya onaylandı', details: frozen, texts: [{ text: 'benim' }] })
+  })
+
+  it('by somebody else, after our approval got lost: does not say that we approved', async () => {
+    const { api, draft } = await withNotice()
+    api.once('APPROVE', noConnection)
+    expect(await draft.approve([])).toBe('lost')
+    elsewhere(api, { status: 'approved' }, { email_body: 'onların son hali' })
+    draft.save({ email_subject: `${draft.form.email_subject} ` }) // nothing that could get lost
+    await pause(600)
+    expect(draft.campaign.value?.status).toBe('approved')
+    expect(draft.conflict.value).toMatchObject({ message: 'Kampanya onaylandı', details: frozen, texts: [{ text: 'benim' }] })
   })
 
   it('leaves out a text that was approved, and is gone without any', async () => {
