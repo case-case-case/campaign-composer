@@ -45,7 +45,7 @@ func (r *run) handle(j job) {
 			}
 		}
 		r.countLate(1)
-		slots, after := r.reserve(1)
+		slots, after, _ := r.reserve(1)
 		if slots == nil {
 			r.release(j, after)
 			return

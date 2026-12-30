@@ -3,6 +3,7 @@
 package worker
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -21,6 +22,8 @@ const (
 	longWait  = time.Second            // longer waits for a channel are split, to notice if it has slots earlier
 	errorWait = time.Second            // after a database error
 	retryWait = 250 * time.Millisecond // before trying again to record a result
+
+	defaultQueryLimit = 5 * time.Second // for one call to the database
 
 	// shutdownLimit is for the requests that have started when Run is
 	// cancelled, and for their results. Run promises 10 seconds.
@@ -47,7 +50,7 @@ type Worker struct {
 	// before the result is recorded. It is called from many goroutines.
 	OnResult func(channel.Channel, provider.Outcome, time.Duration)
 
-	queryLimit time.Duration // for one call to the database
+	queryLimit time.Duration // for one call to the database, or 0 for the default
 
 	// beforeSend lets a test delay a message between the last check in the
 	// database and the check of its slot.
@@ -59,7 +62,6 @@ func New(q *queue.Queue, l *ratelimit.Limiter, p *provider.Client, log *slog.Log
 	return &Worker{
 		Queue: q, Limiter: l, Provider: p, Log: log,
 		Batch: 20, MaxInFlight: 64, BackoffBase: time.Second, OutagePause: 5 * time.Second,
-		queryLimit: 5 * time.Second,
 	}
 }
 
@@ -104,6 +106,8 @@ type run struct {
 	// halfway, because then nobody would know whether it happened.
 	stopping, work context.Context
 
+	queryLimit time.Duration // the one of the Worker, or the default
+
 	room chan struct{} // one element for each message in hand
 	late lateSlots
 }
@@ -112,7 +116,8 @@ func (w *Worker) newRun(stopping, work context.Context, ch channel.Channel) *run
 	return &run{
 		Worker: w, ch: ch, log: w.Log.With("channel", string(ch)),
 		stopping: stopping, work: work,
-		room: make(chan struct{}, w.MaxInFlight),
+		queryLimit: cmp.Or(w.queryLimit, defaultQueryLimit),
+		room:       make(chan struct{}, w.MaxInFlight),
 	}
 }
 
@@ -167,12 +172,12 @@ func (r *run) next() []job {
 	for i, m := range messages {
 		jobs[i] = job{Message: m, leaseEnds: leaseEnds}
 	}
-	slots, after := r.reserve(len(jobs))
+	slots, after, again := r.reserve(len(jobs))
 	if slots == nil {
 		for _, j := range jobs {
 			r.release(j, after)
 		}
-		r.waitForSlots(after)
+		r.waitForSlots(again)
 		return nil
 	}
 	for i := range jobs {
@@ -182,22 +187,28 @@ func (r *run) next() []job {
 }
 
 // reserve takes n slots. If it can't, it says after which time the messages
-// should be due again.
-func (r *run) reserve(n int) (slots []ratelimit.Slot, after time.Duration) {
+// should be due again, and after which time to look at the channel again.
+func (r *run) reserve(n int) (slots []ratelimit.Slot, after, again time.Duration) {
 	ctx, cancel := context.WithTimeout(r.stopping, r.queryLimit)
 	defer cancel()
 	slots, err := r.Limiter.Reserve(ctx, r.ch, n)
 	if err == nil {
-		return slots, 0
+		return slots, 0, 0
 	}
 	if busy, ok := errors.AsType[*ratelimit.BusyError](err); ok {
-		return nil, max(busy.Wait, idleWait)
+		return nil, max(busy.Wait, idleWait), r.untilSlots(busy.Wait)
 	}
 	if r.stopping.Err() != nil {
-		return nil, 0
+		return nil, 0, 0
 	}
 	r.log.Error("can't reserve slots", "error", err)
-	return nil, errorWait
+	return nil, errorWait, errorWait
+}
+
+// untilSlots is how long to wait before looking again at a channel that is busy
+// for the given time. It gives slots again as soon as that is MaxWait or less.
+func (r *run) untilSlots(busy time.Duration) time.Duration {
+	return min(max(busy-r.Limiter.MaxWait, idleWait), longWait)
 }
 
 // waitForSlots waits after a refusal, as long as the channel would refuse again.
@@ -205,7 +216,7 @@ func (r *run) reserve(n int) (slots []ratelimit.Slot, after time.Duration) {
 // workers are busy, and they would send everything. It looks again on the way,
 // because a pause can be lifted, or a new one can begin.
 func (r *run) waitForSlots(wait time.Duration) {
-	for sleep(r.stopping, min(max(wait, idleWait), longWait)) {
+	for sleep(r.stopping, wait) {
 		ctx, cancel := context.WithTimeout(r.stopping, r.queryLimit)
 		busy, err := r.Limiter.BusyFor(ctx, r.ch)
 		cancel()
@@ -213,7 +224,7 @@ func (r *run) waitForSlots(wait time.Duration) {
 		case err == nil && busy <= r.Limiter.MaxWait:
 			return
 		case err == nil:
-			wait = busy
+			wait = r.untilSlots(busy)
 		default:
 			if r.stopping.Err() == nil {
 				r.log.Error("can't see whether the channel has slots", "error", err)

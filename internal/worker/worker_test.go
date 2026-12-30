@@ -118,6 +118,55 @@ func TestLastCheckRenewsTheLease(t *testing.T) {
 	}
 }
 
+// Claim: a refused worker looks again when the first slot is close enough, and not
+// when nothing is reserved any more.
+func TestWaitForSlots(t *testing.T) {
+	t.Parallel()
+	s := newStack(t, mockprovider.Config{})
+	testdb.Campaign(t, s.pool, channel.SMS, 1)
+	w := s.worker()
+	r := w.newRun(ctx, ctx, channel.SMS)
+	for _, tt := range []struct{ tooFar, atLeast, lessThan time.Duration }{
+		{100 * time.Millisecond, idleWait, longWait},
+		{longWait + 100*time.Millisecond, longWait + idleWait, 2 * longWait},
+	} {
+		// A busy machine only makes it slower, so the best of a few runs counts.
+		best := time.Hour
+		for range 10 {
+			s.exec(t, `UPDATE messages SET next_attempt_at = now()`)
+			s.exec(t, `UPDATE send_slots SET next_slot_at = clock_timestamp() + $1::interval WHERE channel = 'sms'`, w.Limiter.MaxWait+tt.tooFar)
+			began := time.Now()
+			jobs := r.next()
+			for _, j := range jobs { // so slow that the slot isn't too far away any more
+				r.release(j, 0)
+			}
+			if len(jobs) == 0 {
+				best = min(best, time.Since(began))
+			}
+			if best < tt.lessThan {
+				break
+			}
+		}
+		if best < tt.atLeast || best >= tt.lessThan {
+			t.Errorf("came back after %s when the first slot is %s too far away, want between %s and %s", best, tt.tooFar, tt.atLeast, tt.lessThan)
+		}
+	}
+
+	s.exec(t, `DELETE FROM send_slots`)
+	if _, after, again := r.reserve(1); after != errorWait || again != errorWait {
+		t.Errorf("after an error: waits %s and %s, want %s for both", after, again, errorWait)
+	}
+}
+
+// Claim: a Worker that wasn't made by New has a limit for its queries too, and
+// one that isn't over at once.
+func TestDefaultQueryLimit(t *testing.T) {
+	r := (&Worker{Log: slog.New(slog.DiscardHandler)}).newRun(ctx, ctx, channel.SMS)
+	if r.queryLimit != 5*time.Second {
+		t.Errorf("the limit is %s, want 5s", r.queryLimit)
+	}
+}
+
 // Claim: metrics see every request, with its channel, outcome and duration.
 func TestOnResult(t *testing.T) {
 	t.Parallel()
