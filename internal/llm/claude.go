@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"regexp"
@@ -72,6 +73,7 @@ func (c *claude) ProposeSegment(ctx context.Context, r SegmentRequest) ([]byte, 
 	if err != nil || message == nil {
 		return nil, explain(ctx, limited, err)
 	}
+	c.logTokens(ctx, message)
 	return answer(message)
 }
 
@@ -104,7 +106,14 @@ func (c *claude) WriteMessages(ctx context.Context, r MessagesRequest, onText fu
 	if err := stream.Err(); err != nil || !complete {
 		return nil, explain(ctx, limited, err)
 	}
+	c.logTokens(ctx, &message)
 	return answer(&message)
+}
+
+// logTokens is how the cost of the calls can be measured. A call without a complete
+// answer isn't in the log, but it may be billed too.
+func (c *claude) logTokens(ctx context.Context, m *anthropic.Message) {
+	slog.InfoContext(ctx, "llm tokens", "model", c.model, "input", m.Usage.InputTokens, "output", m.Usage.OutputTokens)
 }
 
 func (c *claude) params(prompt, text string, schema map[string]any) anthropic.MessageNewParams {

@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -515,6 +516,33 @@ func TestStopReasons(t *testing.T) {
 
 // testdata/messages.sse follows the examples in the streaming docs. It isn't a
 // recording, because no test may use the real API.
+// The cost of a brief can only be measured with the tokens that Claude counted, and
+// nothing of the brief or the answer may get into the log with them.
+func TestTokensAreLogged(t *testing.T) {
+	var log bytes.Buffer
+	before := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
+		if a.Key == slog.TimeKey {
+			return slog.Attr{}
+		}
+		return a
+	}})))
+	t.Cleanup(func() { slog.SetDefault(before) })
+
+	// A stream says 20 at its start, and the real number at its end.
+	end := strings.Replace(streamEnd(`"end_turn"`), `"output_tokens":20`, `"output_tokens":345`, 1)
+	whole := strings.Replace(message(`"end_turn"`, thinkingBlock, textBlock(segmentJSON)), `"output_tokens":20`, `"output_tokens":345`, 1)
+	for i, answer := range []http.HandlerFunc{respond(whole), respondStream(streamStart, textDelta(messagesJSON), end)} {
+		log.Reset()
+		if _, err := calls[i].do(context.Background(), serve(t, answer)); err != nil {
+			t.Fatalf("%s: %v", calls[i].name, err)
+		}
+		if got, want := log.String(), "level=INFO msg=\"llm tokens\" model=claude-opus-5-6 input=10 output=345\n"; got != want {
+			t.Errorf("%s: logged %q, want %q", calls[i].name, got, want)
+		}
+	}
+}
+
 func TestStreamsFields(t *testing.T) {
 	events, err := os.ReadFile("testdata/messages.sse")
 	if err != nil {
