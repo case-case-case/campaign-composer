@@ -389,13 +389,13 @@
     },
     {
       "id": "new-blast-except-recent-buyers",
-      "reason": "Two wishes that contradict each other a little: the whole database, but not the buyers of the last 7 days, so only that one condition.",
+      "reason": "Two wishes that contradict each other a little: the whole database, but not the buyers of the last 7 days, so only that one condition. The offer is limited by the stock, so a text has to say so.",
       "brief": "Kampanya blast zamanı 🚀 Tüm database'e çıkıyoruz, SMS + mail, kimse dışarıda kalmasın! Tek istisna: son 1 haftada sipariş vermiş olanlar, onları darlamayalım. Sepette ekstra %25, stoklarla sınırlı. Enerjik bir copy lütfen.",
       "is_campaign": true,
       "rule": {"conditions": [{"kind": "event", "event": "purchase", "did": false, "within_days": 7}]},
       "channels": ["sms", "email"],
       "has_unsupported": false,
-      "must_contain": ["%25"]
+      "must_contain": ["%25", "stok"]
     },
     {
       "id": "new-unsupported-newsletter-openers",
