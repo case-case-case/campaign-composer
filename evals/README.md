@@ -13,18 +13,22 @@ It uses its own temporary database, prints a report and saves it with every answ
 
 **A result with the mock says nothing about Claude.** It only shows that the eval itself runs.
 
-## To do: check the expected answers
+## Who checked the expected answers
 
-An AI drafted the briefs and the expected answers in `cases.json`. Until a person has checked them, an AI is grading an AI, and every report says so. Please:
+An AI drafted the briefs and the expected answers in `cases.json`. If nobody had checked them, an AI would be grading an AI.
 
-1. Open `cases.json`. For each case read the `brief` first and decide for yourself who should get the message, on which channels, and what the app can't do.
-2. Compare that with `rule`, `channels` and `has_unsupported`. `reason` says in one line why the draft expects it. `results/<date>-mock.json` has every expected rule in Turkish words and the number of people it selects.
-3. Correct what you don't agree with. If a brief can fairly be read in more than one way, add the other rules to `accept`. If there are too many to name, use `any_audience`.
-4. Look at the briefs themselves: would a marketer write this? Change or add some in your own words.
-5. Run `make test-go PKG=./internal/eval`. It finds rules that select nobody, and periods where one day more or less makes no difference.
-6. When you agree with every case, set `checked_by_person` to `true`. If you change a case later, check it again or set it back.
+On 30 December 2026 a person went through all 41 with an AI. For each brief the AI proposed who should get the message, on which channels, what the app can't do, and what could be debated. It then compared that with the expected answer. The person confirmed every case, and then set `checked_by_person`.
 
-It is best to do this before looking at any result of Claude, so that its answers don't influence yours. That includes "Results so far" at the end of this page.
+- **What changed:** six cases ask for more words now: `win-back`, `never-bought-2`, `send-later`, `new-blast-except-recent-buyers`, `new-slogan-winter-flowers` and `new-injected-table-note`. No expected audience or channel changed.
+- **What it is worth:** the person saw the AI's judgement first, and there were already results of Claude. That is weaker than a person who judges every brief alone.
+
+If you add or change a case:
+
+1. Read the `brief` first and decide for yourself who should get the message, on which channels, and what the app can't do. Would a marketer write it like this?
+2. Compare that with `rule`, `channels` and `has_unsupported`. `reason` says in one line why the case expects it. `results/<date>-mock.json` has every expected rule in Turkish words and the number of people it selects.
+3. If a brief can fairly be read in more than one way, add the other rules to `accept`. If there are too many to name, use `any_audience`.
+4. Run `make test-go PKG=./internal/eval`. It finds rules that select nobody, and periods where one day more or less makes no difference.
+5. If no person has checked the change, set `checked_by_person` back to `false`. Every report then says so.
 
 ## What a case can say
 
@@ -96,7 +100,7 @@ No answer of Claude needed a second attempt. The three columns have different br
 
 The 8 texts to look at have another number that could be a percentage, such as "3 ay". An AI has read them and found them right. No person has.
 
-These results were scored before the checks of `win-back` and `never-bought-2` became stricter. Both now ask for the slogan as the brief has it. Four runs of the first list don't have it and would count as wrong today, so 77 of 87 messages would be right.
+These results were scored before six cases became stricter. Two of them make a difference here: `win-back` and `never-bought-2` now ask for the slogan as the brief has it. Four runs of the first list don't have it and would count as wrong today, so 77 of 87 messages would be right.
 
 **What the first calls to Claude changed in the prompt:**
 
@@ -106,6 +110,5 @@ These results were scored before the checks of `win-back` and `never-bought-2` b
 
 **Still open:**
 
-- No person has checked the expected answers.
 - The full list of 41 briefs hasn't been run with the present prompt. The 14 unseen briefs have, and six of the others.
 - No other model has been compared.

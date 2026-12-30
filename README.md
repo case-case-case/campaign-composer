@@ -118,8 +118,8 @@ The evals compare the people whom a rule selects with the people we expect. The 
 
 What these numbers don't show:
 
-- **No person has checked the expected answers yet.** An AI drafted the requests, the answers and the prompt. The unseen requests are from an AI agent that knew neither the prompt nor the first list.
-- **The scoring misses mistakes.** In 4 of the 81 texts Claude had changed a slogan. Only reading them showed it, and the prompt now has a rule for it.
+- **An AI drafted the requests, the expected answers and the prompt.** A person has confirmed all 41 answers, but saw an AI's judgement of each request first. The unseen requests are from an AI agent that knew neither the prompt nor the first list.
+- **The scoring misses mistakes.** In 4 of the 81 Claude had changed a slogan. Only reading them showed it, and the prompt now has a rule for it.
 - **The list has 41 requests now** and hasn't been run as a whole with the present prompt.
 
 With a key, `make eval` only prints how many calls it would make. `make eval EVAL_CONFIRM=yes` makes them, for about 2.80 USD. [evals/README.md](evals/README.md) explains the scores.
