@@ -261,20 +261,23 @@ func TestMockOtherTopics(t *testing.T) {
 // Whatever the word is, it can't get lost.
 func TestMockShowsAnyUnknownWord(t *testing.T) {
 	for _, tt := range ordinary {
-		words := strings.Fields(tt.brief)
-		for i := range len(words) + 1 {
-			for _, madeUp := range []string{"zorpik", "Zorpiklere", "zorpayan", "zorpmayan", "zorp'taki", "%17", "zorpma,", "(zorp)"} {
-				brief := strings.Join(slices.Insert(slices.Clone(words), i, madeUp), " ")
-				p := propose(t, brief)
-				shown := strings.Join(p.Unsupported, " ")
-				if madeUp == "%17" { // it can become the discount
-					shown += write(t, llm.MessagesRequest{Brief: brief, Channels: bySMS}).SMSBody
-				}
-				if !p.IsCampaign || !strings.Contains(shown, strings.Trim(madeUp, "(),")) {
-					t.Fatalf("%s: unsupported %q", brief, p.Unsupported)
+		t.Run(tt.brief, func(t *testing.T) {
+			t.Parallel()
+			words := strings.Fields(tt.brief)
+			for i := range len(words) + 1 {
+				for _, madeUp := range []string{"zorpik", "Zorpiklere", "zorpayan", "zorpmayan", "zorp'taki", "%17", "zorpma,", "(zorp)"} {
+					brief := strings.Join(slices.Insert(slices.Clone(words), i, madeUp), " ")
+					p := propose(t, brief)
+					shown := strings.Join(p.Unsupported, " ")
+					if madeUp == "%17" { // it can become the discount
+						shown += write(t, llm.MessagesRequest{Brief: brief, Channels: bySMS}).SMSBody
+					}
+					if !p.IsCampaign || !strings.Contains(shown, strings.Trim(madeUp, "(),")) {
+						t.Fatalf("%s: unsupported %q", brief, p.Unsupported)
+					}
 				}
 			}
-		}
+		})
 	}
 }
 
