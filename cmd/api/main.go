@@ -29,11 +29,12 @@ const address = ":8080"
 type limits struct {
 	read     time.Duration // for a request with its body
 	write    time.Duration // from the end of the headers of a request to the end of its answer
+	idle     time.Duration // for a connection between two requests
 	shutdown time.Duration // for the requests that are open when the shutdown begins
 }
 
 // A stream has its own limit for each piece, in internal/httpapi.
-var defaultLimits = limits{read: 10 * time.Second, write: 30 * time.Second, shutdown: 5 * time.Second}
+var defaultLimits = limits{read: 10 * time.Second, write: 30 * time.Second, idle: time.Minute, shutdown: 5 * time.Second}
 
 func main() {
 	logging.Setup(os.Stderr)
@@ -80,6 +81,7 @@ func serve(ctx context.Context, listener net.Listener, handler http.Handler, l l
 		// replaces the second one, so neither of them ends a stream.
 		ReadTimeout:  l.read,
 		WriteTimeout: l.write,
+		IdleTimeout:  l.idle,
 		ErrorLog:     logging.Server(),
 	}
 	serveErr := make(chan error, 1)

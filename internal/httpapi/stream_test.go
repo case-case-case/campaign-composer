@@ -5,7 +5,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -17,19 +16,22 @@ import (
 	"campaigncomposer/internal/testdb"
 )
 
-// talker writes more text than the small buffers of the test take.
+// talker writes text until nobody takes it any more.
 type talker struct {
 	llm.Mock
 	pieces  atomic.Int32
 	stopped chan struct{}
 }
 
-const maxPieces = 60 // of 1,000 bytes, a little under the limit of one answer
+// maxPieces is as much as one answer may have, at one byte each. The events around
+// them make that about 4 MB, far more than the buffers take. On macOS those are
+// larger than the test asks for.
+const maxPieces = llm.MaxOutput
 
 func (m *talker) WriteMessages(ctx context.Context, _ llm.MessagesRequest, onText func(field, text string)) ([]byte, error) {
 	defer close(m.stopped)
 	for ctx.Err() == nil && m.pieces.Load() < maxPieces {
-		onText("email_body", strings.Repeat("x", 1000))
+		onText("email_body", "x")
 		m.pieces.Add(1)
 	}
 	return nil, ctx.Err()

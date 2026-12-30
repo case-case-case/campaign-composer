@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"fmt"
 	"io"
@@ -95,6 +96,30 @@ func TestAnswerThatNobodyReads(t *testing.T) {
 		}
 	case <-time.After(patience):
 		t.Error("the handler still waits")
+	}
+}
+
+// Claim: a browser can use its connection again after a pause that is longer than
+// the limit for reading a request.
+func TestConnectionStaysOpenBetweenRequests(t *testing.T) {
+	if defaultLimits.idle != time.Minute {
+		t.Errorf("the default is %s, want 1m", defaultLimits.idle)
+	}
+	const read = 500 * time.Millisecond
+	r := start(t, limits{read: read, write: patience, idle: patience, shutdown: patience}, func(context.Context) http.Handler {
+		return http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})
+	})
+	const request = "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n"
+	conn := r.dial(t, "")
+	answers := bufio.NewReader(conn)
+	for range 2 {
+		if _, err := io.WriteString(conn, request); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := http.ReadResponse(answers, nil); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(2 * read)
 	}
 }
 
