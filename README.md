@@ -71,9 +71,9 @@ Browser (Vue) ──HTTP and SSE──> api ──> Claude API or mock LLM
 | Many clicks on "approve" create one set of messages | | `TestApproveTwentyTimesAtOnce` |
 | An approved campaign never changes | | `TestApprovedNeverChanges`, `TestApprovedDuringGeneration` |
 | **No message is delivered twice, if the provider honours the `Idempotency-Key`** | The mock provider does, until it is restarted | `TestNoDuplicatesUnderFaults`, `TestAcceptThenDrop`, `TestCrashRecovery` |
-| At most 100 requests per second on each channel, for all workers together | The times that requests take to arrive differ by less than 150 ms. The real speed is about 83 | `TestRateLimitAcrossWorkers`, `TestStalledWorkerDoesNotBurst` |
+| At most 100 requests per second on each channel, for all workers together and with retries | The times that requests take to arrive differ by less than 150 ms. The real speed is about 83 | `TestRateLimitAcrossWorkers`, `TestStalledWorkerDoesNotBurst`, `TestNoDuplicatesUnderFaults` |
 | Nobody who has withdrawn consent gets another request | A withdrawal in the milliseconds after the last check comes too late | `TestConsentWithdrawn` |
-| If the provider can't be reached, messages wait and lose no attempt | If it can be reached but never answers, the 8 attempts are used up after about three minutes (calculated) | `TestOutageUsesNoAttempts` |
+| If the provider can't be reached, messages wait and lose no attempt | If it can be reached but never answers, the 8 attempts are used up after about three minutes (calculated) | `TestOutageUsesNoAttempts`, `TestProviderRestarts` |
 | If the provider asks us to slow down, all workers pause that channel | Requests that are already on their way still arrive | `TestThrottlePausesChannel` |
 | A stopped worker finishes what it has started and gives back the rest | A crashed one can't. Its messages wait for up to 60 seconds, and then come first, unless the channel is paused just then | `TestShutdown`, `TestCrashRecovery`, `TestClaimTakesExpiredLeasesFirst` |
 | `failed` means that the provider took no attempt. If we can't tell, it is `unknown` | | `TestFinalStates`, `TestTimeoutThen400` |

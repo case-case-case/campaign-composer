@@ -283,7 +283,8 @@ func (s *spy) count(part string, from, until time.Time) (n int) {
 }
 
 // Claim: with four workers and a provider that drops connections and fails, no
-// message is delivered twice and none is lost.
+// message is delivered twice and none is lost, and the retries stay within the
+// limit too.
 func TestNoDuplicatesUnderFaults(t *testing.T) {
 	t.Parallel()
 	const messages = 300
@@ -296,14 +297,18 @@ func TestNoDuplicatesUnderFaults(t *testing.T) {
 
 	s.allSent(t, messages)
 	s.audit(t)
+	log := s.requests(channel.SMS)
 	acceptedAndDropped := 0
-	for _, e := range s.requests(channel.SMS) {
+	for _, e := range log {
 		if e.Delivered && e.Status == 0 {
 			acceptedAndDropped++
 		}
 	}
 	if acceptedAndDropped == 0 {
 		t.Error("the provider never accepted a message and dropped the connection, so this proves nothing")
+	}
+	if most := busiestSecond(log); most > 100 {
+		t.Errorf("%d requests within one second, want at most 100", most)
 	}
 }
 
@@ -719,7 +724,7 @@ func TestOutageUsesNoAttempts(t *testing.T) {
 	const messages = 50
 	s := newStack(t, mockprovider.Config{Limit: 1000})
 	testdb.Campaign(t, s.pool, channel.SMS, messages)
-	address, open := reservedPort(t)
+	address, open := reservedPort(t, 0)
 	for range 2 {
 		w := s.worker()
 		w.Provider = provider.New("http://"+address, 5*time.Second)
@@ -749,9 +754,67 @@ func TestOutageUsesNoAttempts(t *testing.T) {
 	}
 }
 
+// Claim: when the provider stops in the middle of a campaign and comes back, every
+// message ends as sent and none is delivered twice, although some answers were
+// lost. The provider still knows the keys that it had accepted.
+func TestProviderRestarts(t *testing.T) {
+	t.Parallel()
+	const messages = 300
+	// So slow that many requests are waiting for their answer at any moment.
+	s := newStack(t, mockprovider.Config{MinDelay: 500 * time.Millisecond, MaxDelay: 500 * time.Millisecond, Limit: 1000})
+	testdb.Campaign(t, s.pool, channel.SMS, messages)
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := &http.Server{Handler: s.provider}
+	t.Cleanup(func() { server.Close() })
+	go server.Serve(listener)
+	for range 2 {
+		w := s.worker()
+		w.Provider = provider.New("http://"+listener.Addr().String(), 5*time.Second)
+		start(t, w, channel.SMS)
+	}
+
+	eventually(t, patience, "the middle of the campaign", func() bool { return s.count(t, `state = 'sent'`) >= 50 })
+	server.Close() // cuts the connections too
+	_, open := reservedPort(t, listener.Addr().(*net.TCPAddr).Port)
+	eventually(t, patience, "the workers to notice", func() bool {
+		return s.count(t, `EXISTS (SELECT FROM send_slots WHERE channel = 'sms' AND pause_reason = 'unreachable')`) > 0
+	})
+	if sent := s.count(t, `state = 'sent'`); sent == messages {
+		t.Fatal("everything was sent before the provider stopped")
+	}
+	again := &http.Server{Handler: s.provider}
+	t.Cleanup(func() { again.Close() })
+	go again.Serve(open())
+	s.finish(t)
+
+	s.allSent(t, messages)
+	// Not audit: a request that meets the closing connection is counted, because it
+	// may have arrived, and the provider never sees it.
+	requests, deliveries, repeated := map[string]int{}, map[string]int{}, 0
+	for _, e := range s.requests(channel.SMS) {
+		if requests[e.Key]++; e.Delivered {
+			deliveries[e.Key]++
+		} else if deliveries[e.Key] > 0 {
+			repeated++
+		}
+	}
+	for _, m := range s.messages(t) {
+		if deliveries[m.ID] != 1 || m.Attempts < requests[m.ID] {
+			t.Errorf("message %s: delivered %d times, %d attempts counted, %d requests made", m.ID, deliveries[m.ID], m.Attempts, requests[m.ID])
+		}
+	}
+	if repeated == 0 {
+		t.Error("no message was sent again after its answer was lost, so this proves nothing about duplicates")
+	}
+}
+
 // reservedPort returns an address that refuses connections until open is called.
-// The port stays reserved meanwhile, so that no parallel test can get it.
-func reservedPort(t *testing.T) (address string, open func() net.Listener) {
+// The port stays reserved meanwhile, so that no parallel test can get it. It is a
+// free one if port is 0, or else one that a server of this test has just left.
+func reservedPort(t *testing.T, port int) (address string, open func() net.Listener) {
 	t.Helper()
 	fatal := func(err error) {
 		t.Helper()
@@ -763,7 +826,10 @@ func reservedPort(t *testing.T) (address string, open func() net.Listener) {
 	fatal(err)
 	file := os.NewFile(uintptr(socket), "reserved port")
 	t.Cleanup(func() { file.Close() })
-	fatal(syscall.Bind(socket, &syscall.SockaddrInet4{Addr: [4]byte{127, 0, 0, 1}}))
+	if port != 0 { // the old connections may still hold it for a while
+		fatal(syscall.SetsockoptInt(socket, syscall.SOL_SOCKET, syscall.SO_REUSEADDR, 1))
+	}
+	fatal(syscall.Bind(socket, &syscall.SockaddrInet4{Addr: [4]byte{127, 0, 0, 1}, Port: port}))
 	bound, err := syscall.Getsockname(socket)
 	fatal(err)
 	address = (&net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: bound.(*syscall.SockaddrInet4).Port}).String()
