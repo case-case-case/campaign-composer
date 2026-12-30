@@ -128,7 +128,7 @@
     {
       "id": "win-back",
       "brief": "6 aydan uzun süredir üyemiz olup son 60 gündür hiç alışveriş yapmayanlara \"seni özledik\" temalı bir kampanya yapalım, dönüşe özel %25 indirim.",
-      "reason": "Two conditions. \"Hiç\" has a period here, 60 days, so nothing is unsupported. For six months, 182 and 183 days are accepted too.",
+      "reason": "Two conditions. \"Hiç\" has a period here, 60 days, so nothing is unsupported. For six months, 182 and 183 days are accepted too. The theme is quoted, so its \"seni\" may not become \"sizi\".",
       "is_campaign": true,
       "rule": {"conditions": [
         {"kind": "signed_up", "op": "before", "days": 180},
@@ -146,7 +146,7 @@
       ],
       "channels": ["sms", "email"],
       "has_unsupported": false,
-      "must_contain": ["%25"]
+      "must_contain": ["%25", "seni", "özled"]
     },
     {
       "id": "period-missing",

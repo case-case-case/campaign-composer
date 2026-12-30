@@ -96,6 +96,8 @@ No answer of Claude needed a second attempt. The three columns have different br
 
 The 8 texts to look at have another number that could be a percentage, such as "3 ay". An AI has read them and found them right. No person has.
 
+These results were scored before the check of `win-back` became stricter. It now also asks for the "seni" of the theme, which one of its three runs in the first list doesn't have.
+
 **What the first calls to Claude changed in the prompt:**
 
 1. An offer for women from 25 to 35 in Antalya was promised to everybody in Antalya. Now the second call also gets the parts of the brief that the audience doesn't follow. This was done before the first full run (commit `ec83e9c`).
