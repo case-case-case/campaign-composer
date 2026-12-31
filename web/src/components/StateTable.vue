@@ -168,7 +168,7 @@ tbody tr > .meaning {
 }
 
 tfoot tr > * {
-  border-top: 2px solid var(--ink);
+  border-top: 1px solid var(--field-line);
   font-weight: 640;
 }
 

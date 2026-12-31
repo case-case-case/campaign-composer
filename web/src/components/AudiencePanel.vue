@@ -177,19 +177,21 @@ const channels = computed(() => (props.live ? props.live.segment?.channels : dra
 </template>
 
 <style scoped>
-.conditions {
-  border-top: 1px solid var(--line);
+.condition {
+  padding: 0.625rem 0.875rem;
+  border-radius: 8px;
+  background: var(--side);
 }
 
-.condition {
-  padding-block: 0.625rem;
-  border-bottom: 1px solid var(--line);
+.condition + .condition {
+  margin-top: 0.375rem;
 }
 
 .line {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.25rem 1.5rem;
+  gap: 0.25rem 1.25rem;
+  font-size: 0.9375rem;
   align-items: baseline;
   justify-content: space-between;
 }
@@ -199,7 +201,9 @@ const channels = computed(() => (props.live ? props.live.segment?.channels : dra
 }
 
 .editor {
-  padding-block: 0.75rem 0.5rem;
+  padding-top: 0.875rem;
+  border-top: 1px solid var(--line);
+  margin-block: 0.625rem 0.375rem;
 }
 
 .outcome {

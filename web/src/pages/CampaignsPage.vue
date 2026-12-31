@@ -95,15 +95,14 @@ const pageOf = (c: ListedCampaign) => `/campaigns/${c.id}${c.status === 'approve
     <StateMessage v-else-if="!campaigns" title="Kampanyalar yükleniyor" busy />
 
     <template v-else>
-      <div class="row">
-        <div class="row__write stack">
-          <div class="head">
-            <h1>Kampanyalar</h1>
-            <button v-if="!writing" type="button" class="button" @click="write">Yeni kampanya</button>
-          </div>
-          <p v-if="campaigns.length === 0">Henüz kampanya yok. İlkini oluşturmak için isteğinizi yazın.</p>
+      <div class="wide">
+        <div class="head">
+          <h1>Kampanyalar</h1>
+          <button v-if="!writing" type="button" class="button" @click="write">Yeni kampanya</button>
+        </div>
+        <p v-if="campaigns.length === 0" class="empty">Henüz kampanya yok. İlkini oluşturmak için isteğinizi yazın.</p>
+        <div v-if="writing" class="sheet new">
           <BriefForm
-            v-if="writing"
             v-model="brief"
             action="Hedef kitleyi ve mesajları oluştur"
             :busy="creating"
@@ -115,107 +114,169 @@ const pageOf = (c: ListedCampaign) => `/campaigns/${c.id}${c.status === 'approve
               Vazgeç
             </button>
           </BriefForm>
-        </div>
-        <div class="row__result">
-          <p v-if="writing" class="quiet">
+          <p class="quiet">
             İstekten bir hedef kitle, bir SMS ve bir e-posta taslağı hazırlanır. Siz onaylamadan kimseye mesaj
             gönderilmez.
           </p>
         </div>
-      </div>
 
-      <ul v-if="campaigns.length > 0" class="list" aria-label="Kampanyalar">
-        <li v-for="c in campaigns" :key="c.id" class="row">
-          <div class="row__write">
+        <ul v-if="campaigns.length > 0" class="sheet list" aria-label="Kampanyalar">
+          <li v-for="c in campaigns" :key="c.id">
             <RouterLink :to="pageOf(c)" class="brief">{{ c.brief }}</RouterLink>
-          </div>
-          <p class="row__result">
-            <template v-if="c.approved_at">
-              <strong>Onaylandı</strong>
-              <span class="quiet">{{ formatTime(c.approved_at) }}</span>
-            </template>
-            <template v-else>
-              <strong class="draft">Taslak</strong>
-              <span class="quiet">{{ formatTime(c.created_at) }}</span>
-            </template>
-          </p>
-        </li>
-      </ul>
-      <div class="row row--last" aria-hidden="true"><div class="row__result" /></div>
+            <p class="state">
+              <span v-if="c.approved_at" class="tag">Onaylandı</span>
+              <span v-else class="tag tag--draft">Taslak</span>
+              <span class="quiet">{{ formatTime(c.approved_at ?? c.created_at) }}</span>
+            </p>
+          </li>
+        </ul>
+      </div>
     </template>
     <QuestionDialog :asked="asked" />
   </main>
 </template>
 
 <style scoped>
+.wide {
+  width: 100%;
+  max-width: calc(var(--write-width) + var(--gap) + var(--result-width) + 2 * var(--edge));
+  padding: 0 var(--edge) 3rem;
+  margin-inline: auto;
+}
+
 .head {
   display: flex;
   flex-wrap: wrap;
   gap: 0.75rem 1.5rem;
   align-items: center;
   justify-content: space-between;
+  min-height: 2.625rem;
+  margin-bottom: 1.25rem;
 }
 
-.list .row__write {
-  padding-block: 0;
+.empty {
+  margin-bottom: 1.25rem;
+}
+
+.sheet {
+  border: 1px solid var(--line);
+  border-radius: var(--corner);
+  background: var(--paper);
+}
+
+.new {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--result-width);
+  gap: 1rem var(--gap);
+  padding: 1.75rem var(--margin);
+  margin-bottom: 1.25rem;
+}
+
+.new > .quiet {
+  padding-top: 1.75rem;
+}
+
+li {
+  position: relative;
+  display: flex;
+  gap: 1rem 2.5rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: 1rem var(--margin);
+}
+
+li + li {
   border-top: 1px solid var(--line);
 }
 
-.list .row__result {
-  display: flex;
-  flex-direction: column;
-  padding-block: 1rem;
+li:first-child {
+  border-radius: var(--corner) var(--corner) 0 0;
+}
+
+li:last-child {
+  border-radius: 0 0 var(--corner) var(--corner);
+}
+
+li:only-child {
+  border-radius: var(--corner);
+}
+
+li:hover {
+  background: var(--side);
 }
 
 .brief {
   display: -webkit-box;
   overflow: hidden;
-  margin-block: 1rem;
+  max-width: 44rem;
   color: var(--ink);
-  text-decoration-color: var(--line);
+  font-weight: 520;
+  text-decoration: none;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
 
-.brief:hover {
-  color: var(--action);
-  text-decoration-color: currentcolor;
+/* The whole row opens the campaign. */
+.brief::after {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  content: '';
+}
+
+li:hover .brief {
+  color: var(--action-dark);
 }
 
 .brief:focus-visible {
-  outline-offset: 4px;
+  outline: none;
 }
 
-/* Marked, because it still waits for the marketer. */
-.draft {
-  align-self: start;
-  box-shadow: inset 0 -0.5em var(--notice);
+li:has(.brief:focus-visible) {
+  outline: 2px solid var(--action);
+  outline-offset: -2px;
+}
+
+.state {
+  display: grid;
+  flex: none;
+  grid-template-columns: 6rem 7.5rem;
+  gap: 0.75rem;
+  align-items: center;
+  justify-items: start;
+}
+
+.state .quiet {
+  justify-self: end;
 }
 
 @media (max-width: 60rem) {
-  .list .row__write {
-    padding-inline: 0;
-    margin-inline: var(--edge);
+  .wide {
+    padding-top: 1.25rem;
   }
 
-  .list .brief {
-    margin-block: 0.875rem 0.625rem;
+  .new {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 1.25rem 1rem;
   }
 
-  .list .row__result {
-    flex-direction: row;
-    gap: 0.75rem;
-    align-items: baseline;
-    justify-content: flex-start;
-    padding-block: 0.375rem;
+  .new > .quiet {
+    padding-top: 0;
   }
 
-  .draft {
-    align-self: baseline;
+  li {
+    padding: 0.875rem 1rem;
+  }
+}
+
+@media (max-width: 40rem) {
+  li {
+    display: block;
   }
 
-  .row--last {
-    display: none;
+  .state {
+    display: flex;
+    margin-top: 0.5rem;
   }
 }
 </style>

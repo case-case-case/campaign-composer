@@ -248,8 +248,14 @@ keepFocus(section, [list, problem], () => title.value)
 </template>
 
 <style scoped>
+/* Both rows are about the same list. */
 .row:first-child > * {
   padding-bottom: 0;
+}
+
+.row + .row .row__write {
+  padding-top: 1.25rem;
+  border-top: 0;
 }
 
 .filters {
@@ -316,6 +322,10 @@ td:last-child {
   padding-top: 0;
 }
 
+.consent .link:not(:hover) {
+  text-decoration: none;
+}
+
 .person .quiet,
 .state > .quiet,
 .consent > span {
@@ -335,7 +345,7 @@ td:last-child {
   }
 }
 
-/* On a phone, and where the band leaves little room for four columns. */
+/* On a phone, and where the sheet is too narrow for four columns. */
 @media (max-width: 40rem), (min-width: 60rem) and (max-width: 72rem) {
   table,
   tbody {

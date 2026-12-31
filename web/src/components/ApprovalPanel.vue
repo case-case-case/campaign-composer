@@ -142,12 +142,14 @@ const hasList = computed(() => !props.running && reasons.value.length + confirma
   /* The browser rounds where it paints this, which can leave a gap below it. */
   bottom: -2px;
   z-index: 1;
-  border-top: 2px solid var(--ink);
+  border-top: 1px solid var(--line);
   background: var(--paper);
+  box-shadow: 0 -6px 24px rgb(18 50 58 / 9%);
 }
 
-.row__write {
+.row .row__write {
   padding-block: 0.875rem;
+  border: 0;
 }
 
 .row__result {
@@ -167,7 +169,7 @@ const hasList = computed(() => !props.running && reasons.value.length + confirma
 }
 
 h2 {
-  font-size: 1.125rem;
+  font-size: 1.0625rem;
 }
 
 .narrow {
@@ -175,6 +177,7 @@ h2 {
 }
 
 .button {
+  min-width: 11rem;
   white-space: nowrap;
 }
 
@@ -190,8 +193,10 @@ h2 {
 }
 
 .check {
-  padding: 0.375rem 0.625rem;
-  margin-top: 0.375rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid color-mix(in srgb, var(--notice) 60%, var(--paper));
+  border-radius: 8px;
+  margin-top: 0.5rem;
   background: var(--notice-pale);
 }
 
@@ -200,7 +205,7 @@ h2 {
 }
 
 @media (max-width: 60rem) {
-  .row__write {
+  .row .row__write {
     padding-block: 0.625rem 0.5rem;
   }
 

@@ -26,13 +26,14 @@ const isMock = computed(() => meta.value?.llm === 'mock')
   display: flex;
   gap: 0.25rem 0.625rem;
   align-items: baseline;
-  color: var(--ink-soft);
+  color: #c3d5d9;
   font-size: var(--small);
   line-height: 1.35;
 }
 
 .badge strong {
   flex: none;
-  color: var(--ink);
+  color: var(--paper);
+  font-weight: 600;
 }
 </style>

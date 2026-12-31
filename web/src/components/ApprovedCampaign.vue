@@ -59,8 +59,9 @@ summary {
 
 .request,
 dl {
-  padding: 0.125rem 0 0.125rem 1rem;
-  border-inline-start: 5px solid var(--line);
+  padding: 0.75rem 1rem;
+  border-radius: 8px;
+  background: var(--side);
 }
 
 .request ul {

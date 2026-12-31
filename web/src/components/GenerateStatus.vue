@@ -37,7 +37,7 @@ li {
   gap: 1rem;
   justify-content: space-between;
   padding: 0.375rem 0 0.375rem 0.875rem;
-  border-inline-start: 5px solid var(--line);
+  border-inline-start: 3px solid var(--line);
 }
 
 .done {

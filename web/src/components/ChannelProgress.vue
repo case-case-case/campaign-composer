@@ -73,14 +73,14 @@ const parts = computed(() => stateOrder.map((state) => ({ state, count: props.to
 .bar {
   display: flex;
   gap: 2px;
-  height: 0.875rem;
+  height: 0.75rem;
   overflow: hidden;
-  border-radius: 0.4375rem;
+  border-radius: 0.375rem;
   margin-top: 0.625rem;
 }
 
 .bar:empty {
-  background: var(--side);
+  background: var(--desk);
 }
 
 .part {

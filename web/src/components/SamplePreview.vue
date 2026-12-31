@@ -60,28 +60,28 @@ const state = computed(() => {
 .screen {
   background: var(--paper);
   font-family: var(--device-font);
-  font-size: 1rem;
-  line-height: 1.4;
+  font-size: 0.9375rem;
+  line-height: 1.45;
   overflow-wrap: anywhere;
 }
 
-/* The upper end of a phone, cut off by the next row. */
 .phone .screen {
   position: relative;
+  max-width: 18rem;
   min-height: 13rem;
-  padding: 3.25rem 1.125rem 1.5rem;
-  border: 3px solid var(--ink);
-  border-bottom: 0;
-  border-radius: 2.5rem 2.5rem 0 0;
-  margin-bottom: -1.75rem;
+  padding: 3rem 0.875rem 1.5rem;
+  border: 7px solid var(--ink);
+  border-radius: 2.25rem;
+  margin-inline: auto;
+  box-shadow: var(--shadow);
 }
 
 .phone .screen::before {
   position: absolute;
-  top: 1rem;
+  top: 0.75rem;
   left: 50%;
-  width: 4.5rem;
-  height: 0.5rem;
+  width: 4rem;
+  height: 0.875rem;
   border-radius: 1rem;
   background: var(--ink);
   content: '';
@@ -93,13 +93,15 @@ const state = computed(() => {
   max-width: 92%;
   padding: 0.625rem 0.875rem;
   border-radius: 1.125rem 1.125rem 1.125rem 0.25rem;
-  background: var(--side);
+  background: #e6ecee;
   white-space: pre-wrap;
 }
 
 .mail .screen {
-  padding: 1rem 1.125rem 1.25rem;
-  box-shadow: 0 1px 0 var(--line);
+  padding: 1rem 1.25rem 1.5rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: var(--shadow);
 }
 
 .subject {
@@ -115,9 +117,7 @@ const state = computed(() => {
 
 @media (max-width: 60rem) {
   .phone .screen {
-    max-width: 23rem;
-    margin-inline: auto;
-    margin-bottom: -1.25rem;
+    min-height: 12rem;
   }
 }
 </style>
