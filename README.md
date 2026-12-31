@@ -163,7 +163,7 @@ Claude wrote nearly all of the code, the tests and the documents, in Claude Code
 | An offer for women from 25 to 35 was promised to everybody in the city | the first calls to the real Claude |
 | Claude changed the words of a slogan, and the scores didn't show it | reading the texts of the first eval |
 
-The AI session logs aren't here yet. [ai-sessions/README.md](ai-sessions/README.md) says how they are made and what each one is.
+The masked logs of all AI sessions are in `ai-sessions/logs/`. [ai-sessions/README.md](ai-sessions/README.md) says how they were made and what each one is.
 
 ## Where to read on
 

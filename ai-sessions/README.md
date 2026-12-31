@@ -1,7 +1,7 @@
 # AI session logs
 
-**The logs are not here yet.** They are exported at the end of the work, after the
-owner has looked through the masked copy.
+The logs are in `logs/claude-code/`: all 74 files, as a masked copy from 31 December 2026.
+The main session made that copy itself, so its own last minutes are missing.
 
 ## Tools used
 
