@@ -141,7 +141,7 @@ With a key, `make eval` only prints how many calls it would make. `make eval EVA
 
 *The AI wrote this section from its session logs and the Git history.*
 
-Claude wrote nearly all of the code, the tests and the documents, in Claude Code. The [design](docs/superpowers/specs/2026-12-29-campaign-composer-design.md) and the [plan](docs/superpowers/plans/2026-12-29-campaign-composer.md) came first. Then a main session handed out the 19 tasks of the plan. For each task one agent built, and another one, which hadn't seen the work, checked it against the plan and tried to break it. Its findings went back to the builder until they were closed. Two more agents reviewed the whole project at the end.
+Claude wrote nearly all of the code, the tests and the documents, in Claude Code. The [design](docs/superpowers/specs/2026-12-29-campaign-composer-design.md) and the [plan](docs/superpowers/plans/2026-12-29-campaign-composer.md) came first. Then a main session handed out the 19 tasks of the plan. For each task with code, one agent built, and another one, which hadn't seen the work, checked it against the plan and tried to break it. Its findings went back to the builder until they were closed. Two more agents reviewed the whole project at the end.
 
 **What the owner decided:**
 
@@ -151,7 +151,7 @@ Claude wrote nearly all of the code, the tests and the documents, in Claude Code
 - after the first two tasks, to have every small finding fixed before going on
 - after Task 4, to let the AI finish the other tasks without stopping. The important choices from that time are in [DECISIONS.md](DECISIONS.md)
 - when Claude is called with a real key, and how much that may cost
-- the 41 expected answers of the evals, see [evals/README.md](evals/README.md)
+- that the 41 expected answers of the evals are right, after seeing the AI's judgement of each, see [evals/README.md](evals/README.md)
 
 **What the AI got wrong at first,** and what found it:
 
