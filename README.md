@@ -139,9 +139,33 @@ With a key, `make eval` only prints how many calls it would make. `make eval EVA
 
 ## How it was built
 
-> **TO DO for the owner, in your own words:** how you worked with AI tools, what you checked yourself, and what you changed or refused. Delete this box afterwards.
+*The AI wrote this section from its session logs and the Git history.*
 
-The design and the plan in `docs/superpowers/` were written before the code. The place for the AI session logs is `ai-sessions/`; they aren't there yet.
+Claude wrote nearly all of the code, the tests and the documents, in Claude Code. The [design](docs/superpowers/specs/2026-12-29-campaign-composer-design.md) and the [plan](docs/superpowers/plans/2026-12-29-campaign-composer.md) came first. Then a main session handed out the 19 tasks of the plan. For each task one agent built, and another one, which hadn't seen the work, checked it against the plan and tried to break it. Its findings went back to the builder until they were closed. Two more agents reviewed the whole project at the end.
+
+**What the owner decided:**
+
+- one PostgreSQL database and no Redis, before anything was designed
+- the design, before the plan and the code were written
+- separate agents for building and reviewing, although that costs more
+- after the first two tasks, to have every small finding fixed before going on
+- after Task 4, to let the AI finish the other tasks without stopping. The important choices from that time are in [DECISIONS.md](DECISIONS.md)
+- when Claude is called with a real key, and how much that may cost
+- the 41 expected answers of the evals, see [evals/README.md](evals/README.md)
+
+**What the AI got wrong at first,** and what found it:
+
+| Mistake | Found by |
+|---|---|
+| A foreign link in a text could hide behind an allowed one | the review of Task 5 |
+| A message that may have arrived could end as `failed` | the review of Task 9 |
+| Typed text was lost when somebody left the page after a conflict | the review of Task 15 |
+| An offer for women from 25 to 35 was promised to everybody in the city | the first calls to the real Claude |
+| Claude changed the words of a slogan, and the scores didn't show it | reading the texts of the first eval |
+
+> **TO DO for the owner, in your own words:** what you think of this way of working, what you checked yourself, and what you would do differently. Delete this box afterwards.
+
+The AI session logs aren't here yet. [ai-sessions/README.md](ai-sessions/README.md) says how they are made and what each one is.
 
 ## Where to read on
 
