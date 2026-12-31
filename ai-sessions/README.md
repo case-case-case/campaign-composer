@@ -3,6 +3,12 @@
 The logs are in `logs/claude-code/`: all 74 files, as a masked copy from 31 December 2026.
 The main session made that copy itself, so its own last minutes are missing.
 
+**The logs name commits by older numbers.** On 31 December 2026 the history was
+written again once, to take out private details. No commit was left out or joined
+with another one, and the dates and messages stayed. The name of the author is
+another one, and only the design, the plan, these logs and this page have other
+words than before.
+
 ## Tools used
 
 | Tool | Model | Used for |
@@ -50,7 +56,8 @@ sh scripts/collect-sessions.sh -m <word file> -o ai-sessions/logs <session folde
 | `[user]` | the user name (also cut off, from 6 letters on), the full name, its parts and common joinings, and whatever follows `/Users/`, `/home/` or `-Users-` |
 | `[email]` | the owner's email and anyone else's address |
 | `[key]` | API keys and tokens (Anthropic and other `sk-` keys, GitHub, GitLab, Slack, AWS, Google, Hugging Face, npm), bearer tokens, JWTs, private key blocks, passwords in connection URLs |
-| `[masked]` | the host name, phone numbers and the words of the word file |
+| `[masked]` | the host name, phone numbers and the words of the word file. After the export also other private details |
+| `[withheld]` | a whole text that can't be masked in parts: 4 with a leftover of a name or key, and 39 with the text that the project started from |
 
 These stay: `example.com`, `example.test` and `noreply` addresses, phone numbers
 that start with `+90000` (test data), the test database URLs of this project and
@@ -191,5 +198,6 @@ the [plan](../docs/superpowers/plans/2026-12-29-campaign-composer.md).
 | What | Reason |
 | --- | --- |
 | Files beside the logs: long command outputs, pictures and descriptions of the subagents | The script copies only `.jsonl` files. The logs hold the start of each long output |
+| The text that the project started from | The owner doesn't want it to be public. The [design](../docs/superpowers/specs/2026-12-29-campaign-composer-design.md) says what was built |
 | The word file for the masking | It names what must not be published |
 | The notes that the agents kept while working (`.superpowers/`) | They aren't logs, and Git ignores them |

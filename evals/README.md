@@ -122,9 +122,9 @@ The 14 answers to look at, in all three runs together, have another number that 
 
 **What the first calls to Claude changed in the prompt:**
 
-1. An offer for women from 25 to 35 in Antalya was promised to everybody in Antalya. Now the second call also gets the parts of the brief that the audience doesn't follow. This was done before the first full run (commit `ec83e9c`).
+1. An offer for women from 25 to 35 in Antalya was promised to everybody in Antalya. Now the second call also gets the parts of the brief that the audience doesn't follow. This was done before the first full run (commit `2d9c9fb`).
 2. An example in the prompt of that run had the same words as the case `gender-age`, so its three right texts prove little. The example was replaced, and the texts stayed right.
-3. A slogan in quotation marks lost its "sen". There is a rule for that now (commit `b8d5d6a`). Its first wording made it worse, which only a repeated run showed.
+3. A slogan in quotation marks lost its "sen". There is a rule for that now (commit `d5c1313`). Its first wording made it worse, which only a repeated run showed.
 
 **Still open:**
 

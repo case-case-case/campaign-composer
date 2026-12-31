@@ -169,5 +169,5 @@ The masked logs of all AI sessions are in `ai-sessions/logs/`. [ai-sessions/READ
 
 - [DECISIONS.md](DECISIONS.md): the choices, their alternatives and their cost. It starts with the seven most important ones.
 - [docs/details.md](docs/details.md): the same flow with `curl`, the audience rules, the two mocks, tracking and metrics.
-- [The design](docs/superpowers/specs/2026-12-29-campaign-composer-design.md) and [the plan](docs/superpowers/plans/2026-12-29-campaign-composer.md), as they stood on the first day.
+- [The design](docs/superpowers/specs/2026-12-29-campaign-composer-design.md) and [the plan](docs/superpowers/plans/2026-12-29-campaign-composer.md), as they stood on the first day, apart from a few words.
 - [CLAUDE.md](CLAUDE.md): commands, folders and rules for anyone who works on the code.

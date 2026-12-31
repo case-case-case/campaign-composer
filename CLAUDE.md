@@ -75,7 +75,7 @@ Everything else:
 - `scripts/collect-sessions.sh`: copies AI session logs and masks keys and personal details; `ai-sessions/`: how that works, and the place for the logs
 - `README.md`: for a first look; `docs/details.md`: the API flow with `curl`, audience rules, mocks, tracking, metrics
 - `DECISIONS.md`: every choice with its alternatives, reason and cost. Code comments name entries by number
-- `docs/superpowers/`: design and plan, as they stood on the first day
+- `docs/superpowers/`: design and plan, as they stood on the first day, apart from a few words
 
 ## Rules
 
