@@ -73,6 +73,8 @@ Everything else:
 - `scripts/test.sh`: behind every `make test…`: builds the images, runs the parts under project names of their own, removes their containers, networks and images, and sums up
 - `e2e/`: the browser test (Playwright with Chromium). The version in `e2e/package.json` and in `e2e/Dockerfile` must be the same
 - `scripts/collect-sessions.sh`: copies AI session logs and masks keys and personal details; `ai-sessions/`: how that works, and the place for the logs
+- `.github/workflows/test.yml`: runs `make test` on Linux after each push, and starts the app without `.env`
+- `docs/images/`: the pictures in `README.md`; take them again when the pages change
 - `README.md`: for a first look; `docs/details.md`: the API flow with `curl`, audience rules, mocks, tracking, metrics
 - `DECISIONS.md`: every choice with its alternatives, reason and cost. Code comments name entries by number
 - `docs/superpowers/`: design and plan, as they stood on the first day, apart from a few words

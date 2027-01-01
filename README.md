@@ -1,8 +1,18 @@
 # Smart Campaign Composer
 
+[![Tests](https://github.com/case-case-case/campaign-composer/actions/workflows/test.yml/badge.svg)](https://github.com/case-case-case/campaign-composer/actions/workflows/test.yml)
+
 A marketer writes a campaign request in Turkish. Claude proposes who should get it, and writes an SMS and an email. The marketer checks both, corrects them and approves. Then two workers send the messages, and the marketer watches them go out.
 
 You can try all of it without an API key: a mock model stands in for Claude, and a mock provider for the SMS and email service. The customers are made up, so no real person can get a message.
+
+**The draft,** written by Claude. On the sheet the marketer decides, and beside it lies what the customers get:
+
+![A campaign draft: the request, the audience with its conditions, the SMS and the email, and beside them how many people get a message and a preview on a phone](docs/images/draft.png)
+
+**The sending,** here to all customers, with the mock model. The provider has just asked for a break:
+
+![A campaign that is being sent: bars for SMS and email, a note that the provider asked for a break, and a table with the number of messages in each state](docs/images/tracking.png)
 
 ## Start
 
