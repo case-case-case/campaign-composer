@@ -1,0 +1,55 @@
+# Runs on Linux what `make test` runs on any computer, and starts the app the way
+# the README says. Neither job has a key, so nothing here can call Claude.
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: make test (${{ matrix.computer }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - computer: Intel
+            runner: ubuntu-24.04
+          - computer: ARM
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: uname -m && docker version && docker compose version && make --version
+      - run: make test
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-test-${{ matrix.computer }}
+          path: e2e/results
+          if-no-files-found: ignore
+
+  start:
+    name: docker compose up, without .env
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: test ! -e .env
+      - run: docker compose up -d --build --wait
+      - name: The page and the api answer, with the mock model
+        run: |
+          curl --fail --silent --show-error http://localhost:8080/ | grep '<title>'
+          curl --fail --silent --show-error http://localhost:8080/api/meta | grep '"llm":"mock"'
+      - if: always()
+        run: docker compose ps --all && docker compose logs --tail 50
