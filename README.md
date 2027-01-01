@@ -103,6 +103,8 @@ make eval        # how well the model reads 41 Turkish requests
 
 They need make and Docker with Compose 2.24.4 or newer, and no API key. On a MacBook with an M3 processor, 8 GB of memory for Docker and other programs open, `make test` takes a little over 3 minutes. The first run takes about 5 minutes, plus the download of about 1.5 GB of images.
 
+After each push GitHub runs `make test` on Linux too, on an Intel and on an ARM computer, and starts the app there without `.env`. On 1 January 2027 that took between 5 and 7 minutes, and everything passed.
+
 If one part of `make test` fails, the others still run. The last lines say what passed:
 
 ```
